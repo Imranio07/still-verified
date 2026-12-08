@@ -1,0 +1,30 @@
+# Bitbucket Pipelines example: report each commit and its test results to
+# Still Verified?.
+#
+# Repository variables (Repository settings > Repository variables):
+#   SV_URL    ingestion endpoint from Jira settings > Apps > Still Verified?
+#   SV_TOKEN  ingestion token from the same page (mark it as Secured)
+#
+# Copy examples/ci/send-events.sh into your repository as ci/send-events.sh.
+# Name your tests with the Jira key of the test case they implement, for
+# example "LAB-21 converts mmol/L to mg/dL".
+
+image: node:22
+
+pipelines:
+  branches:
+    # Report only from the branch you release from: commits are ordered by time.
+    main:
+      - step:
+          name: Test and report to Still Verified?
+          script:
+            - apt-get update && apt-get install -y jq
+            - npm ci
+            # Keep the report even when tests fail, so the failure is recorded.
+            - npm test -- --reporter=junit --outputFile=test-results/junit.xml || TEST_EXIT=$?
+            - export SV_REPO="$BITBUCKET_REPO_SLUG"
+            - export SV_RUN_ID="bitbucket-$BITBUCKET_BUILD_NUMBER"
+            - export SV_SOURCE="bitbucket-pipelines"
+            - export SV_JUNIT="test-results/junit.xml"
+            - bash ci/send-events.sh
+            - exit ${TEST_EXIT:-0}

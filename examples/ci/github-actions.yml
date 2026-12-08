@@ -1,0 +1,48 @@
+# GitHub Actions example: report each commit and its test results to
+# Still Verified?. Save as .github/workflows/still-verified.yml.
+#
+# Repository secrets (Settings > Secrets and variables > Actions):
+#   SV_URL    ingestion endpoint from Jira settings > Apps > Still Verified?
+#   SV_TOKEN  ingestion token from the same page
+#
+# Copy examples/ci/send-events.sh into your repository as ci/send-events.sh.
+# Name your tests with the Jira key of the test case they implement, for
+# example "LAB-21 converts mmol/L to mg/dL".
+
+name: Still Verified
+
+on:
+  push:
+    # Report only from the branch you release from: commits are ordered by time.
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run tests
+        id: tests
+        # Keep going when tests fail, so the failure is recorded too.
+        continue-on-error: true
+        run: npm test -- --reporter=junit --outputFile=test-results/junit.xml
+      - name: Report to Still Verified?
+        env:
+          SV_URL: ${{ secrets.SV_URL }}
+          SV_TOKEN: ${{ secrets.SV_TOKEN }}
+          SV_REPO: ${{ github.event.repository.name }}
+          # The attempt number keeps a re-run from being mistaken for the first run.
+          SV_RUN_ID: github-${{ github.run_id }}-${{ github.run_attempt }}
+          SV_SOURCE: github-actions
+          SV_JUNIT: test-results/junit.xml
+        run: bash ci/send-events.sh
+      - name: Fail the job when tests failed
+        if: steps.tests.outcome == 'failure'
+        run: exit 1

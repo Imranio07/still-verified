@@ -5,7 +5,6 @@ import ForgeReconciler, {
   CodeBlock,
   Heading,
   Inline,
-  Label,
   Lozenge,
   SectionMessage,
   Spinner,
@@ -80,6 +79,7 @@ const App = () => {
       if (result.ok) setView({ status: 'ready', data: result.data });
       else setView({ status: result.code === 'forbidden' ? 'forbidden' : 'error', message: result.message });
     } catch (error) {
+      // Also reached while Jira shows the one-time "Allow access" prompt.
       setView({ status: 'error', message: error instanceof Error ? error.message : String(error) });
     }
   }, []);
@@ -134,7 +134,10 @@ const App = () => {
     return (
       <SectionMessage appearance="error" title="The settings could not be loaded">
         <Text>{view.message}</Text>
-        <Text>Reload the page. If the problem stays, the app may still be starting after an installation or upgrade.</Text>
+        <Text>
+          If Jira asked you to allow access, accept and select Try again. Otherwise reload the page: the app may still be
+          starting after an installation or upgrade.
+        </Text>
         <Button onClick={() => void load()}>Try again</Button>
       </SectionMessage>
     );
@@ -172,7 +175,7 @@ const App = () => {
           Your CI system reports code changes and test results to the endpoint below. Every request must carry the
           ingestion token in the Authorization header.
         </Text>
-        <Label labelFor="endpoint">Endpoint</Label>
+        <Text weight="bold">Endpoint</Text>
         <CodeBlock language="text" text={data.webTriggerUrl} />
 
         {created !== null && (

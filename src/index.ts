@@ -1,4 +1,4 @@
-import api, { route, webTrigger } from '@forge/api';
+import api, { NeedsAuthenticationError, route, webTrigger } from '@forge/api';
 import Resolver from '@forge/resolver';
 import { isMappedIssueType, ITEM_KINDS } from './domain/settings';
 import type { AppSettings } from './domain/settings';
@@ -18,6 +18,8 @@ import { countItemsByKind, getItemsByIssueId } from './storage/items';
 import { countLedger } from './storage/ledger';
 
 const INGEST_WEBTRIGGER_KEY = 'ingest';
+/** Name Forge gives the "user has not granted access yet" error. */
+const NEEDS_AUTHENTICATION = 'NEEDS_AUTHENTICATION_ERR';
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -193,6 +195,11 @@ const adminOnly = async <T>(action: () => Promise<T>): Promise<ResolverResult<T>
     }
     return { ok: true, data: await action() };
   } catch (error) {
+    // The first call on behalf of a user needs their consent. Forge shows the
+    // consent prompt only if this error reaches the platform, so pass it on.
+    if (error instanceof NeedsAuthenticationError || (error as { name?: string } | null)?.name === NEEDS_AUTHENTICATION) {
+      throw error;
+    }
     console.error(`resolver: failed: ${errorText(error)}`);
     return { ok: false, code: 'error', message: 'The request failed. Reload the page and try again.' };
   }
