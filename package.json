@@ -1,0 +1,30 @@
+{
+  "name": "still-verified",
+  "version": "0.1.0",
+  "description": "Still Verified? - verification freshness early-warning layer for Jira Cloud (Forge app)",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/events": "^3.0.12",
+    "@forge/kvs": "^2.1.4",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "@forge/sql": "^4.0.12",
+    "fast-xml-parser": "^5.12.1",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/react": "^18.3.32",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
