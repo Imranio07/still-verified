@@ -1,0 +1,279 @@
+import { changeId } from '../engine/evaluate';
+import { sha256Hex } from '../engine/hash';
+import type { CodeChange, RunResult, Verification } from '../engine/types';
+import type { CodeChangeEvent } from '../ingest/events';
+import { insertRows, query, queryIn, toNumber } from './db';
+import type { SqlParam } from './db';
+
+/**
+ * The evidence ledger: code changes and verification runs. Rows are only ever
+ * added. A repeated delivery of the same event changes nothing.
+ */
+
+export const pathHash = (path: string): string => sha256Hex(path);
+
+interface ChangeRow {
+  change_id: string;
+  repo: string;
+  commit_sha: string;
+  committed_at: string | number;
+  seq: string | number;
+  author: string;
+  subject: string;
+}
+
+export interface StoredChanges {
+  /** Ids of every commit in the event, in event order. */
+  changeIds: string[];
+  /** Ids that were not in the ledger before this event. */
+  newChangeIds: string[];
+}
+
+/**
+ * Stores the commits of one event. `receivedAt` gives the arrival order: the
+ * position inside the event breaks ties between commits of the same push.
+ */
+export const insertChanges = async (event: CodeChangeEvent, receivedAt: number): Promise<StoredChanges> => {
+  const changeIds = event.commits.map((commit) => changeId(event.repo, commit.commitSha));
+  const existingRows = await queryIn<{ change_id: string }>(
+    changeIds,
+    (inList) => `SELECT change_id FROM code_changes WHERE change_id IN (${inList})`,
+  );
+  const existing = new Set(existingRows.map((row) => row.change_id));
+
+  const changeRows: SqlParam[][] = [];
+  const pathRows: SqlParam[][] = [];
+  const keyRows: SqlParam[][] = [];
+  const newChangeIds: string[] = [];
+
+  event.commits.forEach((commit, index) => {
+    const id = changeIds[index] as string;
+    if (existing.has(id)) return;
+    newChangeIds.push(id);
+    changeRows.push([
+      id,
+      event.repo,
+      commit.commitSha,
+      commit.committedAt,
+      receivedAt * 1000 + index,
+      commit.author,
+      commit.subject,
+      event.source,
+      commit.paths.length,
+    ]);
+    for (const path of commit.paths) pathRows.push([id, pathHash(path), path]);
+    for (const key of commit.issueKeys) keyRows.push([key, id]);
+  });
+
+  // Paths and keys go first: a change row without its paths could be evaluated
+  // as "touches nothing" if another invocation read it in between.
+  await insertRows('INSERT IGNORE INTO change_paths (change_id, path_hash, path)', pathRows, 3);
+  await insertRows('INSERT IGNORE INTO change_keys (issue_key, change_id)', keyRows, 2);
+  await insertRows(
+    'INSERT IGNORE INTO code_changes (change_id, repo, commit_sha, committed_at, seq, author, subject, source, path_count)',
+    changeRows,
+    9,
+  );
+  return { changeIds, newChangeIds };
+};
+
+/** Full change records, with paths and work item keys, for the given ids. */
+export const loadChanges = async (changeIds: readonly string[]): Promise<CodeChange[]> => {
+  if (changeIds.length === 0) return [];
+  const rows = await queryIn<ChangeRow>(
+    changeIds,
+    (inList) =>
+      `SELECT change_id, repo, commit_sha, committed_at, seq, author, subject FROM code_changes WHERE change_id IN (${inList})`,
+  );
+  const found = rows.map((row) => row.change_id);
+  const pathRows = await queryIn<{ change_id: string; path: string }>(
+    found,
+    (inList) => `SELECT change_id, path FROM change_paths WHERE change_id IN (${inList})`,
+  );
+  const keyRows = await queryIn<{ change_id: string; issue_key: string }>(
+    found,
+    (inList) => `SELECT change_id, issue_key FROM change_keys WHERE change_id IN (${inList})`,
+  );
+
+  const paths = new Map<string, string[]>();
+  for (const row of pathRows) {
+    const list = paths.get(row.change_id);
+    if (list) list.push(row.path);
+    else paths.set(row.change_id, [row.path]);
+  }
+  const keys = new Map<string, string[]>();
+  for (const row of keyRows) {
+    const list = keys.get(row.change_id);
+    if (list) list.push(row.issue_key);
+    else keys.set(row.change_id, [row.issue_key]);
+  }
+
+  return rows.map((row) => ({
+    id: row.change_id,
+    repo: row.repo,
+    commitSha: row.commit_sha,
+    committedAt: toNumber(row.committed_at),
+    seq: toNumber(row.seq),
+    author: row.author,
+    paths: (paths.get(row.change_id) ?? []).sort(),
+    issueKeys: (keys.get(row.change_id) ?? []).sort(),
+  }));
+};
+
+/** Work item key to the ids of the commits that reference it. */
+export const getChangeIdsTaggedWith = async (issueKeys: readonly string[]): Promise<Map<string, string[]>> => {
+  const rows = await queryIn<{ issue_key: string; change_id: string }>(
+    issueKeys,
+    (inList) => `SELECT issue_key, change_id FROM change_keys WHERE issue_key IN (${inList})`,
+  );
+  const grouped = new Map<string, string[]>();
+  for (const row of rows) {
+    const list = grouped.get(row.issue_key);
+    if (list) list.push(row.change_id);
+    else grouped.set(row.issue_key, [row.change_id]);
+  }
+  return grouped;
+};
+
+const escapeLike = (text: string): string => text.replace(/[\\%_]/g, '\\$&');
+
+/** The literal start of a scope pattern, up to its first wildcard. */
+export const literalPrefix = (pattern: string): string => {
+  const wildcard = pattern.search(/[*?]/);
+  return wildcard === -1 ? pattern : pattern.slice(0, wildcard);
+};
+
+/**
+ * Ids of commits made at or after `sinceCommittedAt` that touch one of the
+ * exact paths or a path starting with one of the prefixes. The result may
+ * contain more than the scope needs: the engine does the exact matching.
+ */
+export const getChangeIdsTouching = async (
+  exactPaths: readonly string[],
+  pathPrefixes: readonly string[],
+  sinceCommittedAt: number,
+): Promise<string[]> => {
+  const ids = new Set<string>();
+  const hashes = exactPaths.map(pathHash);
+  const byHash = await queryIn<{ change_id: string }>(
+    hashes,
+    (inList) =>
+      `SELECT DISTINCT p.change_id FROM change_paths p
+         JOIN code_changes c ON c.change_id = p.change_id
+        WHERE p.path_hash IN (${inList}) AND c.committed_at >= ?`,
+    [],
+    [sinceCommittedAt],
+  );
+  for (const row of byHash) ids.add(row.change_id);
+
+  for (const prefix of new Set(pathPrefixes)) {
+    const rows = await query<{ change_id: string }>(
+      `SELECT DISTINCT p.change_id FROM change_paths p
+         JOIN code_changes c ON c.change_id = p.change_id
+        WHERE p.path LIKE ? AND c.committed_at >= ?`,
+      [`${escapeLike(prefix)}%`, sinceCommittedAt],
+    );
+    for (const row of rows) ids.add(row.change_id);
+  }
+  return [...ids];
+};
+
+/** Work items referenced by any commit that touched one of these paths. */
+export const getIssueKeysTaggedOnPaths = async (paths: readonly string[]): Promise<string[]> => {
+  const rows = await queryIn<{ issue_key: string }>(
+    paths.map(pathHash),
+    (inList) =>
+      `SELECT DISTINCT k.issue_key FROM change_paths p
+         JOIN change_keys k ON k.change_id = p.change_id
+        WHERE p.path_hash IN (${inList})`,
+  );
+  return [...new Set(rows.map((row) => row.issue_key))];
+};
+
+export interface VerificationInsert {
+  testCaseKey: string;
+  /** Empty when the test case had no linked requirement or risk control. */
+  targetKey: string;
+  repo: string;
+  commitSha: string;
+  result: RunResult;
+  executedAt: number;
+  seq: number;
+  runId: string;
+  source: string;
+  targetFingerprint: string | null;
+}
+
+export const insertVerifications = async (rows: readonly VerificationInsert[]): Promise<void> => {
+  await insertRows(
+    `INSERT IGNORE INTO verifications
+       (tc_key, target_key, repo, commit_sha, result, executed_at, seq, run_id, source, target_fingerprint)`,
+    rows.map((row) => [
+      row.testCaseKey,
+      row.targetKey,
+      row.repo,
+      row.commitSha,
+      row.result,
+      row.executedAt,
+      row.seq,
+      row.runId,
+      row.source,
+      row.targetFingerprint,
+    ]),
+    10,
+  );
+};
+
+interface VerificationRow {
+  id: string | number;
+  tc_key: string;
+  target_key: string;
+  repo: string;
+  commit_sha: string;
+  result: string;
+  executed_at: string | number;
+  seq: string | number;
+  run_id: string;
+  source: string;
+  target_fingerprint: string | null;
+}
+
+/**
+ * The latest run that passed or failed, for every (target, test case) pair of
+ * the given targets. Skipped runs are not evidence and are left out.
+ */
+export const getLatestRuns = async (targetKeys: readonly string[]): Promise<Verification[]> => {
+  const rows = await queryIn<VerificationRow>(
+    targetKeys,
+    (inList) =>
+      `SELECT id, tc_key, target_key, repo, commit_sha, result, executed_at, seq, run_id, source, target_fingerprint
+         FROM (
+           SELECT v.*, ROW_NUMBER() OVER (
+                    PARTITION BY v.target_key, v.tc_key
+                    ORDER BY v.executed_at DESC, v.seq DESC, v.id DESC
+                  ) AS run_rank
+             FROM verifications v
+            WHERE v.target_key IN (${inList}) AND v.result <> 'skipped'
+         ) ranked
+        WHERE run_rank = 1`,
+  );
+  return rows.map((row) => ({
+    id: String(row.id),
+    testCaseKey: row.tc_key,
+    targetKey: row.target_key,
+    repo: row.repo,
+    commitSha: row.commit_sha,
+    result: row.result as RunResult,
+    executedAt: toNumber(row.executed_at),
+    seq: toNumber(row.seq),
+    runId: row.run_id,
+    source: row.source,
+    targetFingerprint: row.target_fingerprint,
+  }));
+};
+
+export const countLedger = async (): Promise<{ changes: number; verifications: number }> => {
+  const [changes] = await query<{ total: string | number }>('SELECT COUNT(*) AS total FROM code_changes');
+  const [verifications] = await query<{ total: string | number }>('SELECT COUNT(*) AS total FROM verifications');
+  return { changes: toNumber(changes?.total), verifications: toNumber(verifications?.total) };
+};

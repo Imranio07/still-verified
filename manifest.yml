@@ -1,0 +1,128 @@
+modules:
+  # Evidence ledger (code changes, verification runs, findings, waivers).
+  sql:
+    - key: ledger
+      engine: mysql
+
+  # CI ingestion. Static: the function can only answer with one of the fixed
+  # outputs below, so nothing can leave the platform through this endpoint.
+  webtrigger:
+    - key: ingest
+      function: ingest-fn
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: accepted
+            statusCode: 202
+            contentType: application/json
+            body: '{"status":"accepted"}'
+          - key: unauthorized
+            statusCode: 401
+            contentType: application/json
+            body: '{"status":"unauthorized","hint":"Send the ingestion token as Authorization: Bearer <token>. Create it in Jira settings > Apps > Still Verified?."}'
+          - key: invalid
+            statusCode: 400
+            contentType: application/json
+            body: '{"status":"invalid","hint":"The request was not understood. The exact reason is shown in Jira settings > Apps > Still Verified? under Ingestion status."}'
+          - key: too-large
+            statusCode: 413
+            contentType: application/json
+            body: '{"status":"too-large","hint":"The body is limited to 1,000,000 characters. Send the data in several requests."}'
+          - key: method-not-allowed
+            statusCode: 405
+            contentType: application/json
+            body: '{"status":"method-not-allowed","hint":"Use POST."}'
+          - key: unsupported-media-type
+            statusCode: 415
+            contentType: application/json
+            body: '{"status":"unsupported-media-type","hint":"Set Content-Type to application/json or application/xml."}'
+          - key: not-ready
+            statusCode: 503
+            contentType: application/json
+            body: '{"status":"not-ready","hint":"The app database is still being prepared. Send the event again in a minute."}'
+          - key: error
+            statusCode: 500
+            contentType: application/json
+            body: '{"status":"error","hint":"The event could not be processed. Sending it again is safe."}'
+
+  trigger:
+    # Keeps the projection of requirements, risk controls and test cases current.
+    - key: jira-events
+      function: jira-event-fn
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+        - avi:jira:deleted:issue
+        - avi:jira:created:issuelink
+        - avi:jira:deleted:issuelink
+    # Prepares the database right after installation or a major upgrade.
+    - key: lifecycle
+      function: lifecycle-fn
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
+
+  consumer:
+    - key: schema-migration-consumer
+      queue: schema-migration
+      function: migrate-fn
+
+  # Safety net: applies migrations added by a minor version, and retries failed ones.
+  scheduledTrigger:
+    - key: schema-migration-schedule
+      function: migrate-fn
+      interval: hour
+
+  jira:adminPage:
+    - key: settings
+      resource: settings-ui
+      resolver:
+        function: resolver-fn
+      render: native
+      title: Still Verified?
+
+  function:
+    - key: ingest-fn
+      handler: index.ingest
+    - key: jira-event-fn
+      handler: index.jiraEvent
+    - key: lifecycle-fn
+      handler: index.lifecycle
+    - key: migrate-fn
+      handler: index.runMigrations
+      timeoutSeconds: 900
+    - key: resolver-fn
+      handler: index.handler
+
+resources:
+  - key: settings-ui
+    path: src/frontend/settings.tsx
+
+permissions:
+  scopes:
+    # Read work items and their links; receive Jira events.
+    - read:jira-work
+    # Create re-verification work items and demo data.
+    - write:jira-work
+    # Create work types and link types for the demo project, on behalf of the administrator.
+    - manage:jira-configuration
+    # App settings and the ingestion token hash.
+    - storage:app
+    # Teamwork Graph connector: send verification evidence to the graph.
+    - read:object:jira
+    - write:object:jira
+    - delete:object:jira
+    # Teamwork Graph API: read development evidence linked to a work item.
+    - read:graph:issue:jira
+    - read:graph:pull-request:external
+    - read:graph:commit:external
+    - read:graph:build:external
+    - read:graph:deployment:external
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/ebb675ac-5a15-4964-9857-5f55e7c1d33a
