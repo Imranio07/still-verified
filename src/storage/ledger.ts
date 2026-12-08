@@ -2,7 +2,7 @@ import { changeId } from '../engine/evaluate';
 import { sha256Hex } from '../engine/hash';
 import type { CodeChange, RunResult, Verification } from '../engine/types';
 import type { CodeChangeEvent } from '../ingest/events';
-import { execute, insertRows, query, queryIn, toNumber } from './db';
+import { execute, insertRows, limitClause, query, queryIn, toNumber } from './db';
 import type { SqlParam } from './db';
 
 /**
@@ -305,6 +305,6 @@ export const purgeRepository = async (repo: string): Promise<void> => {
 
 /** Ids of the most recent commits in the ledger. */
 export const getRecentChangeIds = async (limit: number): Promise<string[]> => {
-  const rows = await query<{ change_id: string }>('SELECT change_id FROM code_changes ORDER BY committed_at DESC LIMIT ?', [limit]);
+  const rows = await query<{ change_id: string }>(`SELECT change_id FROM code_changes ORDER BY committed_at DESC ${limitClause(limit)}`);
   return rows.map((row) => row.change_id);
 };

@@ -1,6 +1,6 @@
 import type { ItemKind } from '../domain/settings';
 import type { SafetyClass, ScopeRule, VerificationStatus } from '../engine/types';
-import { execute, insertRows, query, queryIn, toNullableNumber, toNumber } from './db';
+import { execute, insertRows, limitClause, query, queryIn, toNullableNumber, toNumber } from './db';
 
 /**
  * Projection of Jira work items that take part in verification: requirements,
@@ -234,8 +234,8 @@ export const countItemsByKind = async (): Promise<Record<ItemKind, number>> => {
 /** Requirements and risk controls of one project, at most `limit` of them. */
 export const getTargetsByProject = async (projectKey: string, limit: number): Promise<TraceItemRecord[]> => {
   const rows = await query<TraceItemRow>(
-    `SELECT ${ITEM_COLUMNS} FROM trace_items WHERE project_key = ? AND kind IN ('REQ', 'RC') ORDER BY issue_key LIMIT ?`,
-    [projectKey, limit],
+    `SELECT ${ITEM_COLUMNS} FROM trace_items WHERE project_key = ? AND kind IN ('REQ', 'RC') ORDER BY issue_key ${limitClause(limit)}`,
+    [projectKey],
   );
   return rows.map(toRecord);
 };
@@ -270,7 +270,7 @@ export const setSafetyClassOverride = async (issueKey: string, safetyClass: Safe
 /** Keys of tracked work items, optionally only requirements and risk controls. */
 export const getTrackedKeys = async (targetsOnly: boolean, limit: number): Promise<string[]> => {
   const where = targetsOnly ? "WHERE kind IN ('REQ', 'RC')" : '';
-  const rows = await query<{ issue_key: string }>(`SELECT issue_key FROM trace_items ${where} ORDER BY issue_key LIMIT ?`, [limit]);
+  const rows = await query<{ issue_key: string }>(`SELECT issue_key FROM trace_items ${where} ORDER BY issue_key ${limitClause(limit)}`);
   return rows.map((row) => row.issue_key);
 };
 

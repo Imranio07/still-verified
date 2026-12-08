@@ -11,16 +11,50 @@ export type SqlParam = string | number | null;
 /** Forge SQL accepts one statement per call and at most 1 MiB per request. */
 const IN_LIST_CHUNK = 400;
 
+/**
+ * Forge SQL reports database errors as "Unknown SQL execution error" and puts
+ * the database's own message in `context.debug`. This rethrows with that
+ * message and the start of the statement, so the logs say what failed. Bound
+ * values are never included: they can contain work item data.
+ */
+const describeSqlError = (error: unknown, statement: string): Error => {
+  const details = error as { code?: unknown; context?: { debug?: { sqlMessage?: unknown } } } | null;
+  const code = typeof details?.code === 'string' ? details.code : 'UNKNOWN';
+  const sqlMessage = details?.context?.debug?.sqlMessage;
+  const head = statement.replace(/\s+/g, ' ').trim().slice(0, 80);
+  const reason = typeof sqlMessage === 'string' ? sqlMessage : error instanceof Error ? error.message : String(error);
+  return new Error(`SQL ${code}: ${reason} [${head}]`);
+};
+
 export const query = async <Row>(statement: string, params: readonly SqlParam[] = []): Promise<Row[]> => {
-  const prepared = sql.prepare<Row>(statement);
-  const result = await (params.length > 0 ? prepared.bindParams(...params) : prepared).execute();
-  return (result.rows ?? []) as Row[];
+  try {
+    const prepared = sql.prepare<Row>(statement);
+    const result = await (params.length > 0 ? prepared.bindParams(...params) : prepared).execute();
+    return (result.rows ?? []) as Row[];
+  } catch (error) {
+    throw describeSqlError(error, statement);
+  }
 };
 
 export const execute = async (statement: string, params: readonly SqlParam[] = []): Promise<UpdateQueryResponse> => {
-  const prepared = sql.prepare<UpdateQueryResponse>(statement);
-  const result = await (params.length > 0 ? prepared.bindParams(...params) : prepared).execute();
-  return result.rows as UpdateQueryResponse;
+  try {
+    const prepared = sql.prepare<UpdateQueryResponse>(statement);
+    const result = await (params.length > 0 ? prepared.bindParams(...params) : prepared).execute();
+    return result.rows as UpdateQueryResponse;
+  } catch (error) {
+    throw describeSqlError(error, statement);
+  }
+};
+
+/**
+ * A LIMIT clause with the number written into the statement. Bound parameters
+ * reach the database as JSON numbers; on 8 Dec 2026 the only queries that
+ * failed on the test site were the ones with `LIMIT ?`. The value is always an
+ * integer chosen by the app, never user input, and is checked here.
+ */
+export const limitClause = (limit: number): string => {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10_000) throw new Error(`Invalid LIMIT ${limit}`);
+  return `LIMIT ${limit}`;
 };
 
 export const placeholders = (count: number): string => Array.from({ length: count }, () => '?').join(', ');

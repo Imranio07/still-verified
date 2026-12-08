@@ -1,5 +1,5 @@
 import type { Finding, RuleId, SafetyClass, Waiver } from '../engine/types';
-import { chunk, execute, placeholders, query, queryIn, toNumber } from './db';
+import { chunk, execute, limitClause, placeholders, query, queryIn, toNumber } from './db';
 
 /**
  * Findings are the audit trail of the engine: a row is opened when a rule
@@ -187,8 +187,7 @@ export interface OpenChangeFinding {
 export const getOpenChangeFindings = async (limit: number): Promise<OpenChangeFinding[]> => {
   const rows = await query<{ subject_key: string; explanation: string; severity: string; opened_at: string | number }>(
     `SELECT subject_key, explanation, severity, opened_at FROM findings
-      WHERE resolved_at IS NULL AND subject_type = 'change' ORDER BY opened_at DESC LIMIT ?`,
-    [limit],
+      WHERE resolved_at IS NULL AND subject_type = 'change' ORDER BY opened_at DESC ${limitClause(limit)}`,
   );
   return rows.map((row) => ({
     changeId: row.subject_key,
