@@ -2,12 +2,14 @@ import { changeId } from '../engine/evaluate';
 import { sha256Hex } from '../engine/hash';
 import type { CodeChange, RunResult, Verification } from '../engine/types';
 import type { CodeChangeEvent } from '../ingest/events';
-import { insertRows, query, queryIn, toNumber } from './db';
+import { execute, insertRows, query, queryIn, toNumber } from './db';
 import type { SqlParam } from './db';
 
 /**
  * The evidence ledger: code changes and verification runs. Rows are only ever
- * added. A repeated delivery of the same event changes nothing.
+ * added; a repeated delivery of the same event changes nothing. The one
+ * exception is `purgeRepository`, which the demo reset uses for the demo
+ * repository only.
  */
 
 export const pathHash = (path: string): string => sha256Hex(path);
@@ -276,4 +278,27 @@ export const countLedger = async (): Promise<{ changes: number; verifications: n
   const [changes] = await query<{ total: string | number }>('SELECT COUNT(*) AS total FROM code_changes');
   const [verifications] = await query<{ total: string | number }>('SELECT COUNT(*) AS total FROM verifications');
   return { changes: toNumber(changes?.total), verifications: toNumber(verifications?.total) };
+};
+
+export interface ChangeSummary {
+  subject: string;
+  source: string;
+}
+
+/** Commit message subjects, for display next to evidence. */
+export const getChangeSummaries = async (changeIds: readonly string[]): Promise<Map<string, ChangeSummary>> => {
+  const rows = await queryIn<{ change_id: string; subject: string; source: string }>(
+    changeIds,
+    (inList) => `SELECT change_id, subject, source FROM code_changes WHERE change_id IN (${inList})`,
+  );
+  return new Map(rows.map((row) => [row.change_id, { subject: row.subject, source: row.source }]));
+};
+
+/** Removes every commit and run of one repository. Used by the demo reset for the demo repository. */
+export const purgeRepository = async (repo: string): Promise<void> => {
+  const prefix = `${escapeLike(repo)}@%`;
+  await execute('DELETE FROM change_paths WHERE change_id LIKE ?', [prefix]);
+  await execute('DELETE FROM change_keys WHERE change_id LIKE ?', [prefix]);
+  await execute('DELETE FROM code_changes WHERE repo = ?', [repo]);
+  await execute('DELETE FROM verifications WHERE repo = ?', [repo]);
 };

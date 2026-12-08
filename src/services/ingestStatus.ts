@@ -8,10 +8,22 @@ import { kvs } from '@forge/kvs';
 
 const STATUS_KEY = 'ingest-status';
 
+export interface IngestStats {
+  received: number;
+  stored: number;
+  unmatched: number;
+  untraced: number;
+  verified: number;
+  stale: number;
+  unverified: number;
+}
+
 export interface IngestOutcome {
   at: number;
   type: string;
   detail: string;
+  /** Numbers of an accepted event, so the settings page can show them as counters. */
+  stats?: IngestStats;
 }
 
 export interface IngestStatus {

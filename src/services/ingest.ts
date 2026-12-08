@@ -100,20 +100,34 @@ export const ingestEvent = async (event: IngestEvent, now: number): Promise<Inge
   };
 };
 
+const plural = (count: number, singular: string, pluralForm = `${singular}s`): string =>
+  `${count} ${count === 1 ? singular : pluralForm}`;
+
 export const describeSummary = (summary: IngestSummary): string => {
   const { statuses } = summary.recompute;
   const evaluated =
-    `${summary.recompute.evaluated} work items re-evaluated ` +
-    `(${statuses.VERIFIED} verified, ${statuses.STALE} stale, ${statuses.UNVERIFIED} unverified)`;
+    `${plural(summary.recompute.evaluated, 'work item')} re-evaluated: ` +
+    `${statuses.VERIFIED} verified, ${statuses.STALE} stale, ${statuses.UNVERIFIED} unverified.`;
   if (summary.type === 'code-change') {
     const untraced =
       summary.untraced > 0
-        ? ` ${summary.untraced} of the commits reference no requirement, risk control or change request.`
+        ? ` ${plural(summary.untraced, 'commit references', 'commits reference')} no requirement, risk control or change request.`
         : '';
-    return `${summary.received} commits from ${summary.repo}, ${summary.stored} new; ${evaluated}.${untraced}`;
+    return `${plural(summary.received, 'commit')} from ${summary.repo}, ${summary.stored} new. ${evaluated}${untraced}`;
   }
+  const unmatched = summary.unmatched > 0 ? `, ${summary.unmatched} did not` : '';
   return (
-    `${summary.received} test results from ${summary.repo}, ${summary.stored} matched a test case, ` +
-    `${summary.unmatched} did not; ${evaluated}.`
+    `${plural(summary.received, 'test result')} from ${summary.repo}, ` +
+    `${summary.stored} matched a test case${unmatched}. ${evaluated}`
   );
 };
+
+export const summaryStats = (summary: IngestSummary) => ({
+  received: summary.received,
+  stored: summary.stored,
+  unmatched: summary.unmatched,
+  untraced: summary.untraced,
+  verified: summary.recompute.statuses.VERIFIED,
+  stale: summary.recompute.statuses.STALE,
+  unverified: summary.recompute.statuses.UNVERIFIED,
+});

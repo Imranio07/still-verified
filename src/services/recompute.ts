@@ -2,7 +2,16 @@ import { resolveSafetyClass } from '../domain/settings';
 import type { AppSettings } from '../domain/settings';
 import { changeId, evaluateChange, evaluateItem } from '../engine/evaluate';
 import { inferScopePaths, normalizePath, pathMatchesPattern } from '../engine/scope';
-import type { CodeChange, TraceKind, Verification, VerificationStatus } from '../engine/types';
+import type {
+  CodeChange,
+  ItemEvaluation,
+  SafetyClass,
+  ScopeRule,
+  TraceKind,
+  Verification,
+  VerificationStatus,
+  Waiver,
+} from '../engine/types';
 import { getActiveWaivers, resolveAllFindings, syncFindings } from '../storage/findings';
 import { getAllIncludeRules, getItemsByKeys, getScopeRules, getTestCasesForTargets, updateEvaluation } from '../storage/items';
 import type { TraceItemRecord } from '../storage/items';
@@ -16,10 +25,21 @@ import {
 } from '../storage/ledger';
 
 /**
- * Recomputation: loads the part of the ledger that matters for the given work
- * items, runs the pure engine and stores the result. Every event path (CI
- * ingestion, Jira events, demo simulation) ends here.
+ * Evaluation and recomputation. `evaluateTargets` loads the part of the ledger
+ * that matters for the given work items and runs the pure engine. Screens call
+ * it to show exactly what the engine sees; `recomputeItems` also stores the
+ * result. Every event path (CI ingestion, Jira events, demo simulation) ends here.
  */
+
+export interface EvaluatedTarget {
+  item: TraceItemRecord;
+  safetyClass: SafetyClass;
+  evaluation: ItemEvaluation;
+  waivers: Waiver[];
+  /** Paths inferred from commits that reference the item, per repository. */
+  inferredScope: Array<{ repo: string; path: string }>;
+  scopeRules: ScopeRule[];
+}
 
 export interface RecomputeSummary {
   evaluated: number;
@@ -40,18 +60,15 @@ const emptySummary = (): RecomputeSummary => ({
 /** Log lines are limited per invocation, so only the first items are logged one by one. */
 const ITEM_LOG_LIMIT = 25;
 
-const isTarget = (item: TraceItemRecord): boolean => item.kind === 'REQ' || item.kind === 'RC';
+export const isTarget = (item: TraceItemRecord): boolean => item.kind === 'REQ' || item.kind === 'RC';
 
 const unique = <T>(values: Iterable<T>): T[] => [...new Set(values)];
 
-export const recomputeItems = async (
-  keys: readonly string[],
+export const evaluateTargets = async (
+  targets: readonly TraceItemRecord[],
   settings: AppSettings,
-  now: number,
-): Promise<RecomputeSummary> => {
-  const summary = emptySummary();
-  const targets = [...(await getItemsByKeys(unique(keys))).values()].filter(isTarget);
-  if (targets.length === 0) return summary;
+): Promise<EvaluatedTarget[]> => {
+  if (targets.length === 0) return [];
   const targetKeys = targets.map((item) => item.issueKey);
 
   const [testCasesByTarget, scopeRules, waivers, latestRuns, taggedIds] = await Promise.all([
@@ -80,17 +97,21 @@ export const recomputeItems = async (
   for (const change of await loadChanges([...baseIds])) changesById.set(change.id, change);
 
   // Second load: later commits that may touch each item's scope.
+  const inferredByTarget = new Map<string, Map<string, Set<string>>>();
   const candidateIdsByTarget = new Map<string, string[]>();
   for (const item of targets) {
+    const tagged = (taggedIds.get(item.issueKey) ?? [])
+      .map((id) => changesById.get(id))
+      .filter((change): change is CodeChange => change !== undefined);
+    const inferred = inferScopePaths(item.issueKey, tagged);
+    inferredByTarget.set(item.issueKey, inferred);
+
     const passedRuns = (runsByTarget.get(item.issueKey) ?? []).filter((run) => run.result === 'passed');
     if (passedRuns.length === 0) continue;
     const earliestAnchor = Math.min(
       ...passedRuns.map((run) => changesById.get(changeId(run.repo, run.commitSha))?.committedAt ?? run.executedAt),
     );
-    const tagged = (taggedIds.get(item.issueKey) ?? [])
-      .map((id) => changesById.get(id))
-      .filter((change): change is CodeChange => change !== undefined);
-    const exactPaths = unique([...inferScopePaths(item.issueKey, tagged).values()].flatMap((paths) => [...paths]));
+    const exactPaths = unique([...inferred.values()].flatMap((paths) => [...paths]));
     const prefixes = (scopeRules.get(item.issueKey) ?? [])
       .filter((rule) => rule.mode === 'include')
       .map((rule) => literalPrefix(normalizePath(rule.pattern)));
@@ -100,7 +121,7 @@ export const recomputeItems = async (
   const missingIds = unique([...candidateIdsByTarget.values()].flat()).filter((id) => !changesById.has(id));
   for (const change of await loadChanges(missingIds)) changesById.set(change.id, change);
 
-  for (const item of targets) {
+  return targets.map((item) => {
     const key = item.issueKey;
     const runs = runsByTarget.get(key) ?? [];
     const changeIds = unique([
@@ -109,6 +130,8 @@ export const recomputeItems = async (
       ...(candidateIdsByTarget.get(key) ?? []),
     ]);
     const safetyClass = resolveSafetyClass(settings, item.projectKey, item.safetyClassOverride);
+    const itemWaivers = waivers.get(key) ?? [];
+    const itemRules = scopeRules.get(key) ?? [];
 
     const evaluation = evaluateItem({
       item: {
@@ -117,14 +140,32 @@ export const recomputeItems = async (
         safetyClass,
         fingerprint: item.fingerprint,
         testCaseKeys: testCasesByTarget.get(key) ?? [],
-        manualScope: scopeRules.get(key) ?? [],
+        manualScope: itemRules,
       },
       verifications: runs,
       changes: changeIds.map((id) => changesById.get(id)).filter((change): change is CodeChange => change !== undefined),
-      waivers: waivers.get(key) ?? [],
+      waivers: itemWaivers,
       severityTable: settings.severityTable,
     });
 
+    const inferredScope: Array<{ repo: string; path: string }> = [];
+    for (const [repo, paths] of inferredByTarget.get(key) ?? []) {
+      for (const path of [...paths].sort()) inferredScope.push({ repo, path });
+    }
+    return { item, safetyClass, evaluation, waivers: itemWaivers, inferredScope, scopeRules: itemRules };
+  });
+};
+
+export const recomputeItems = async (
+  keys: readonly string[],
+  settings: AppSettings,
+  now: number,
+): Promise<RecomputeSummary> => {
+  const summary = emptySummary();
+  const targets = [...(await getItemsByKeys(unique(keys))).values()].filter(isTarget);
+
+  for (const { item, safetyClass, evaluation } of await evaluateTargets(targets, settings)) {
+    const key = item.issueKey;
     const sync = await syncFindings(key, evaluation.findings, safetyClass, now);
     await updateEvaluation(key, evaluation.status, evaluation.reason, evaluation.blocking, now);
 

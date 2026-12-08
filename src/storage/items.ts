@@ -230,3 +230,39 @@ export const countItemsByKind = async (): Promise<Record<ItemKind, number>> => {
   for (const row of rows) if (row.kind in counts) counts[row.kind as ItemKind] = toNumber(row.total);
   return counts;
 };
+
+/** Requirements and risk controls of one project, at most `limit` of them. */
+export const getTargetsByProject = async (projectKey: string, limit: number): Promise<TraceItemRecord[]> => {
+  const rows = await query<TraceItemRow>(
+    `SELECT ${ITEM_COLUMNS} FROM trace_items WHERE project_key = ? AND kind IN ('REQ', 'RC') ORDER BY issue_key LIMIT ?`,
+    [projectKey, limit],
+  );
+  return rows.map(toRecord);
+};
+
+export const countTargetsByProject = async (projectKey: string): Promise<number> => {
+  const [row] = await query<{ total: string | number }>(
+    "SELECT COUNT(*) AS total FROM trace_items WHERE project_key = ? AND kind IN ('REQ', 'RC')",
+    [projectKey],
+  );
+  return toNumber(row?.total);
+};
+
+/** Replaces the manual scope rules of one work item. */
+export const replaceScopeRules = async (
+  itemKey: string,
+  rules: readonly ScopeRule[],
+  accountId: string,
+  now: number,
+): Promise<void> => {
+  await execute('DELETE FROM scope_rules WHERE item_key = ?', [itemKey]);
+  await insertRows(
+    'INSERT INTO scope_rules (item_key, mode, repo, pattern, created_by, created_at)',
+    rules.map((rule) => [itemKey, rule.mode, rule.repo, rule.pattern, accountId, now]),
+    6,
+  );
+};
+
+export const setSafetyClassOverride = async (issueKey: string, safetyClass: SafetyClass | null): Promise<void> => {
+  await execute('UPDATE trace_items SET safety_class_override = ? WHERE issue_key = ?', [safetyClass, issueKey]);
+};

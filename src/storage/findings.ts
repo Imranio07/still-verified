@@ -1,5 +1,5 @@
 import type { Finding, RuleId, SafetyClass, Waiver } from '../engine/types';
-import { execute, query, queryIn, toNumber } from './db';
+import { chunk, execute, placeholders, query, queryIn, toNumber } from './db';
 
 /**
  * Findings are the audit trail of the engine: a row is opened when a rule
@@ -148,4 +148,105 @@ export const countOpenFindings = async (): Promise<{ open: number; blocking: num
     'SELECT COUNT(*) AS total, SUM(blocking) AS blocking FROM findings WHERE resolved_at IS NULL',
   );
   return { open: toNumber(row?.total), blocking: toNumber(row?.blocking) };
+};
+
+export interface WaiverInsert {
+  ruleId: RuleId;
+  subjectKey: string;
+  causeKey: string;
+  rationale: string;
+  acceptedBy: string;
+}
+
+export const insertWaivers = async (waivers: readonly WaiverInsert[], now: number): Promise<void> => {
+  for (const waiver of waivers) {
+    await execute(
+      'INSERT INTO waivers (rule_id, subject_key, cause_key, rationale, accepted_by, accepted_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [waiver.ruleId, waiver.subjectKey, waiver.causeKey, waiver.rationale, waiver.acceptedBy, now],
+    );
+  }
+};
+
+/** Ends every active waiver of a subject. The rows stay as history. Returns how many were ended. */
+export const revokeWaivers = async (subjectKey: string, accountId: string, now: number): Promise<number> => {
+  const result = await execute(
+    'UPDATE waivers SET revoked_by = ?, revoked_at = ? WHERE subject_key = ? AND revoked_at IS NULL',
+    [accountId, now, subjectKey],
+  );
+  return result.affectedRows ?? 0;
+};
+
+export interface OpenChangeFinding {
+  changeId: string;
+  explanation: string;
+  severity: string;
+  openedAt: number;
+}
+
+/** Open "untraced change" findings, newest first. */
+export const getOpenChangeFindings = async (limit: number): Promise<OpenChangeFinding[]> => {
+  const rows = await query<{ subject_key: string; explanation: string; severity: string; opened_at: string | number }>(
+    `SELECT subject_key, explanation, severity, opened_at FROM findings
+      WHERE resolved_at IS NULL AND subject_type = 'change' ORDER BY opened_at DESC LIMIT ?`,
+    [limit],
+  );
+  return rows.map((row) => ({
+    changeId: row.subject_key,
+    explanation: row.explanation,
+    severity: row.severity,
+    openedAt: toNumber(row.opened_at),
+  }));
+};
+
+export interface ReverifyRequest {
+  targetKey: string;
+  issueKey: string;
+  requestedBy: string;
+  requestedAt: number;
+}
+
+export const insertReverifyRequest = async (request: ReverifyRequest): Promise<void> => {
+  await execute('INSERT INTO reverify_requests (target_key, issue_key, requested_by, requested_at) VALUES (?, ?, ?, ?)', [
+    request.targetKey,
+    request.issueKey,
+    request.requestedBy,
+    request.requestedAt,
+  ]);
+};
+
+/** The most recent re-verification request per work item. */
+export const getLatestReverifyRequests = async (targetKeys: readonly string[]): Promise<Map<string, ReverifyRequest>> => {
+  const rows = await queryIn<{ target_key: string; issue_key: string; requested_by: string; requested_at: string | number }>(
+    targetKeys,
+    (inList) =>
+      `SELECT target_key, issue_key, requested_by, requested_at FROM reverify_requests
+        WHERE target_key IN (${inList}) ORDER BY requested_at`,
+  );
+  const latest = new Map<string, ReverifyRequest>();
+  for (const row of rows) {
+    latest.set(row.target_key, {
+      targetKey: row.target_key,
+      issueKey: row.issue_key,
+      requestedBy: row.requested_by,
+      requestedAt: toNumber(row.requested_at),
+    });
+  }
+  return latest;
+};
+
+/**
+ * Removes findings, waivers and re-verification requests of the given work
+ * items, and findings and waivers of one repository's commits. Used only by
+ * the demo reset, for demo work items and the demo repository.
+ */
+export const purgeDemoRecords = async (issueKeys: readonly string[], repo: string): Promise<void> => {
+  for (const part of chunk([...new Set(issueKeys)], 200)) {
+    const inList = placeholders(part.length);
+    await execute(`DELETE FROM findings WHERE subject_key IN (${inList})`, part);
+    await execute(`DELETE FROM waivers WHERE subject_key IN (${inList})`, part);
+    await execute(`DELETE FROM reverify_requests WHERE target_key IN (${inList})`, part);
+  }
+  const prefix = `${repo.replace(/[\\%_]/g, '\\$&')}@%`;
+  await execute('DELETE FROM findings WHERE subject_key LIKE ?', [prefix]);
+  await execute('DELETE FROM waivers WHERE subject_key LIKE ?', [prefix]);
 };

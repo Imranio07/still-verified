@@ -82,6 +82,25 @@ modules:
       render: native
       title: Still Verified?
 
+  # Verification status of a requirement or risk control, on the work item.
+  jira:issuePanel:
+    - key: verification-status
+      resource: panel-ui
+      resolver:
+        function: resolver-fn
+      render: native
+      title: Verification status
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  # Requirements and risk controls of a project with their evidence and blockers.
+  jira:projectPage:
+    - key: release-readiness
+      resource: readiness-ui
+      resolver:
+        function: resolver-fn
+      render: native
+      title: Release readiness
+
   function:
     - key: ingest-fn
       handler: index.ingest
@@ -98,6 +117,10 @@ modules:
 resources:
   - key: settings-ui
     path: src/frontend/settings.tsx
+  - key: panel-ui
+    path: src/frontend/panel.tsx
+  - key: readiness-ui
+    path: src/frontend/readiness.tsx
 
 permissions:
   scopes:

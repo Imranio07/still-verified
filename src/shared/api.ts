@@ -1,9 +1,143 @@
 /** Types shared by resolvers and the frontend. No runtime code. */
 
+export type StatusName = 'VERIFIED' | 'STALE' | 'UNVERIFIED';
+export type PairStateName = 'VALID' | 'STALE' | 'FAILED' | 'NO_RUN';
+export type RoleName = 'REQ' | 'RC' | 'TC' | 'CR';
+export type SafetyClassName = 'A' | 'B' | 'C';
+
+/** Resolver results are wrapped so the frontend can show a specific message instead of a generic failure. */
+export type ResolverResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; code: 'forbidden' | 'not-ready' | 'invalid' | 'error'; message: string };
+
+// ---------------------------------------------------------------------------
+// Evidence shown next to a status
+// ---------------------------------------------------------------------------
+
+export interface CommitView {
+  repo: string;
+  commitSha: string;
+  subject: string;
+  author: string;
+  committedAt: number;
+  /** Changed paths that matter for the finding, capped. */
+  paths: string[];
+  totalPaths: number;
+}
+
+export interface RunView {
+  testCaseKey: string;
+  result: 'passed' | 'failed' | 'skipped';
+  repo: string;
+  commitSha: string;
+  executedAt: number;
+  runId: string;
+  source: string;
+}
+
+export interface WaiverView {
+  rationale: string;
+  acceptedBy: string;
+  acceptedAt: number;
+}
+
+export interface FindingView {
+  ruleId: string;
+  /** Short name of the rule, for example "Stale verification". */
+  ruleName: string;
+  severity: 'blocker' | 'warning';
+  blocking: boolean;
+  waiver: WaiverView | null;
+  explanation: string;
+  testCaseKey: string | null;
+  commits: CommitView[];
+  run: RunView | null;
+}
+
+export interface TestCaseView {
+  key: string;
+  summary: string;
+  state: PairStateName;
+  latest: RunView | null;
+}
+
+export interface ItemView {
+  key: string;
+  summary: string;
+  role: 'REQ' | 'RC';
+  safetyClass: SafetyClassName;
+  status: StatusName;
+  reason: string;
+  blocking: boolean;
+  findings: FindingView[];
+  testCases: TestCaseView[];
+}
+
+// ---------------------------------------------------------------------------
+// Work item panel
+// ---------------------------------------------------------------------------
+
+export interface ScopeRuleView {
+  pattern: string;
+  mode: 'include' | 'exclude';
+  repo: string | null;
+}
+
+export interface ReverificationView {
+  issueKey: string;
+  requestedBy: string;
+  requestedAt: number;
+}
+
+export type PanelView =
+  | { state: 'not-ready' }
+  | { state: 'untracked' }
+  | {
+      state: 'supporting';
+      role: 'TC' | 'CR';
+      /** For a test case: what it verifies and the status of each. */
+      verifies: Array<{ key: string; summary: string; status: StatusName | null }>;
+    }
+  | {
+      state: 'tracked';
+      item: ItemView;
+      scope: { inferred: Array<{ repo: string; path: string }>; inferredTotal: number; rules: ScopeRuleView[] };
+      reverification: ReverificationView | null;
+      /** True when the viewer may record decisions for this work item. */
+      canAct: boolean;
+    };
+
+// ---------------------------------------------------------------------------
+// Release readiness
+// ---------------------------------------------------------------------------
+
+export interface ReadinessView {
+  schemaReady: boolean;
+  projectKey: string;
+  items: ItemView[];
+  /** True when the project has more tracked items than one page can show. */
+  truncated: boolean;
+  totalItems: number;
+  untracedCommits: Array<CommitView & { explanation: string }>;
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
 export interface IngestOutcomeView {
   at: number;
   type: string;
   detail: string;
+  stats?: {
+    received: number;
+    stored: number;
+    unmatched: number;
+    untraced: number;
+    verified: number;
+    stale: number;
+    unverified: number;
+  };
 }
 
 export interface LedgerCounts {
@@ -33,5 +167,21 @@ export interface CreatedToken {
   hint: string;
 }
 
-/** Resolver results are wrapped so the frontend can show a specific message instead of a generic failure. */
-export type ResolverResult<T> = { ok: true; data: T } | { ok: false; code: 'forbidden' | 'error'; message: string };
+export const DEMO_STEPS = ['prepare', 'items', 'links', 'projection', 'history', 'evidence'] as const;
+export type DemoStep = (typeof DEMO_STEPS)[number];
+
+export interface DemoView {
+  schemaReady: boolean;
+  /** `loading` means a load was started and has steps left; calling "continue" resumes it. */
+  phase: 'empty' | 'loading' | 'ready';
+  completedSteps: DemoStep[];
+  projectKey: string | null;
+  projectName: string | null;
+  /** True when custom work types could not be created and labels are used instead. */
+  usesLabels: boolean;
+  /** Work items the demo story is about. */
+  keyRiskControl: string | null;
+  keyRequirement: string | null;
+  counts: { verified: number; stale: number; unverified: number; blocking: number } | null;
+  lastAction: { at: number; kind: 'loaded' | 'code-change' | 'test-rerun' | 'reset'; detail: string } | null;
+}

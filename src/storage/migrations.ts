@@ -9,7 +9,7 @@ import { migrationRunner } from '@forge/sql';
  * Forge SQL has no foreign keys. Rows are tied together by work item key and
  * by change id (`repo@commitSha`).
  */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const MIGRATIONS: ReadonlyArray<readonly [name: string, statement: string]> = [
   [
@@ -148,6 +148,18 @@ const MIGRATIONS: ReadonlyArray<readonly [name: string, statement: string]> = [
       PRIMARY KEY (id),
       KEY idx_findings_subject (subject_key, resolved_at),
       KEY idx_findings_open (resolved_at, subject_type)
+    )`,
+  ],
+  [
+    'v010_create_reverify_requests',
+    `CREATE TABLE IF NOT EXISTS reverify_requests (
+      id BIGINT NOT NULL AUTO_INCREMENT,
+      target_key VARCHAR(30) NOT NULL,
+      issue_key VARCHAR(30) NOT NULL,
+      requested_by VARCHAR(128) NOT NULL,
+      requested_at BIGINT NOT NULL,
+      PRIMARY KEY (id),
+      KEY idx_reverify_target (target_key, requested_at)
     )`,
   ],
 ];
