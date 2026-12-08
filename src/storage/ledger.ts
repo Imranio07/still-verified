@@ -302,3 +302,9 @@ export const purgeRepository = async (repo: string): Promise<void> => {
   await execute('DELETE FROM code_changes WHERE repo = ?', [repo]);
   await execute('DELETE FROM verifications WHERE repo = ?', [repo]);
 };
+
+/** Ids of the most recent commits in the ledger. */
+export const getRecentChangeIds = async (limit: number): Promise<string[]> => {
+  const rows = await query<{ change_id: string }>('SELECT change_id FROM code_changes ORDER BY committed_at DESC LIMIT ?', [limit]);
+  return rows.map((row) => row.change_id);
+};

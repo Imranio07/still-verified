@@ -14,7 +14,8 @@ export interface JiraResult<T = unknown> {
   data: T | null;
 }
 
-type Client = ReturnType<typeof api.asUser>;
+/** Either `api.asUser()` or `api.asApp()`. */
+type Client = Pick<ReturnType<typeof api.asUser>, 'requestJira'>;
 
 const NEEDS_AUTHENTICATION = 'NEEDS_AUTHENTICATION_ERR';
 

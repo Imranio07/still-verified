@@ -8,6 +8,7 @@ import {
   isVerifyLinkType,
   normalizeSettings,
   resolveSafetyClass,
+  safetyClassFromLabels,
 } from '../settings';
 import { generateToken, hashToken, tokenHint, tokenMatchesHash, TOKEN_PREFIX } from '../token';
 
@@ -87,6 +88,19 @@ describe('settings', () => {
     expect(resolveSafetyClass(settings, 'LAB', 'A')).toBe('A');
     expect(resolveSafetyClass(settings, 'LAB', null)).toBe('C');
     expect(resolveSafetyClass(settings, 'OPS', null)).toBe('B');
+  });
+});
+
+describe('safety class labels', () => {
+  it('reads the class from a label and ignores other labels', () => {
+    expect(safetyClassFromLabels(['backend', 'sv-class-b'])).toBe('B');
+    expect(safetyClassFromLabels(['SV-Class-A'])).toBe('A');
+    expect(safetyClassFromLabels(['sv-class-d', 'class-c', 'sv-class-'])).toBeNull();
+    expect(safetyClassFromLabels([])).toBeNull();
+  });
+
+  it('takes the strictest class when several labels are present', () => {
+    expect(safetyClassFromLabels(['sv-class-a', 'sv-class-c', 'sv-class-b'])).toBe('C');
   });
 });
 

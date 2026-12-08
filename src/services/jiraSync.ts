@@ -1,5 +1,5 @@
 import api, { route } from '@forge/api';
-import { classifyIssue, isVerifyLinkType } from '../domain/settings';
+import { classifyIssue, isVerifyLinkType, safetyClassFromLabels } from '../domain/settings';
 import type { AppSettings, ItemKind } from '../domain/settings';
 import { adfToText, computeFingerprint } from '../engine/fingerprint';
 import {
@@ -9,6 +9,7 @@ import {
   getTargetsForTestCases,
   replaceLinksForTarget,
   replaceLinksForTestCase,
+  setSafetyClassOverride,
   upsertItem,
 } from '../storage/items';
 import type { TraceItemRecord } from '../storage/items';
@@ -142,6 +143,13 @@ export const syncIssue = async (
     now,
   );
   if (kind !== 'TC' && (!existing || existing.kind !== kind)) outcome.tracedKeysChanged.push(issue.key);
+
+  // A label such as sv-class-b overrides the project safety class for this work item.
+  if (isTargetKind(kind)) {
+    const override = safetyClassFromLabels(fields.labels ?? []);
+    const stored = existing && existing.kind === kind ? existing.safetyClassOverride : null;
+    if (override !== stored) await setSafetyClassOverride(issue.key, override);
+  }
 
   if (kind === 'CR') return outcome;
 

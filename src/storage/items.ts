@@ -266,3 +266,16 @@ export const replaceScopeRules = async (
 export const setSafetyClassOverride = async (issueKey: string, safetyClass: SafetyClass | null): Promise<void> => {
   await execute('UPDATE trace_items SET safety_class_override = ? WHERE issue_key = ?', [safetyClass, issueKey]);
 };
+
+/** Keys of tracked work items, optionally only requirements and risk controls. */
+export const getTrackedKeys = async (targetsOnly: boolean, limit: number): Promise<string[]> => {
+  const where = targetsOnly ? "WHERE kind IN ('REQ', 'RC')" : '';
+  const rows = await query<{ issue_key: string }>(`SELECT issue_key FROM trace_items ${where} ORDER BY issue_key LIMIT ?`, [limit]);
+  return rows.map((row) => row.issue_key);
+};
+
+/** Projects that have at least one tracked work item. */
+export const getTrackedProjectKeys = async (): Promise<string[]> => {
+  const rows = await query<{ project_key: string }>('SELECT DISTINCT project_key FROM trace_items ORDER BY project_key');
+  return rows.map((row) => row.project_key);
+};

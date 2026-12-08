@@ -67,6 +67,10 @@ modules:
     - key: schema-migration-consumer
       queue: schema-migration
       function: migrate-fn
+    # Applies changed rules (work type mapping, severity, safety classes) in the background.
+    - key: resync-consumer
+      queue: resync
+      function: resync-fn
 
   # Safety net: applies migrations added by a minor version, and retries failed ones.
   scheduledTrigger:
@@ -110,6 +114,9 @@ modules:
       handler: index.lifecycle
     - key: migrate-fn
       handler: index.runMigrations
+      timeoutSeconds: 900
+    - key: resync-fn
+      handler: index.resync
       timeoutSeconds: 900
     - key: resolver-fn
       handler: index.handler

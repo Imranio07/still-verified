@@ -167,3 +167,22 @@ export const resolveSafetyClass = (
   projectKey: string,
   override: SafetyClass | null,
 ): SafetyClass => override ?? settings.projectSafetyClass[projectKey] ?? settings.defaultSafetyClass;
+
+/** Labels that override the project safety class on one work item: sv-class-a, sv-class-b, sv-class-c. */
+const CLASS_LABEL = /^sv-class-([abc])$/i;
+
+/**
+ * The safety class a work item asks for through its labels, or null. When
+ * several class labels are present the strictest wins, so a leftover label can
+ * never relax a work item by accident.
+ */
+export const safetyClassFromLabels = (labels: readonly string[]): SafetyClass | null => {
+  let result: SafetyClass | null = null;
+  for (const label of labels) {
+    const match = CLASS_LABEL.exec(label.trim());
+    if (!match) continue;
+    const found = (match[1] as string).toUpperCase() as SafetyClass;
+    if (result === null || found > result) result = found;
+  }
+  return result;
+};

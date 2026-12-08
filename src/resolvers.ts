@@ -11,14 +11,24 @@ import {
 import { continueDemoLoad, getDemoView, resetDemo, simulateCodeChange, simulateTestRerun } from './services/demo';
 import { loadIngestStatus } from './services/ingestStatus';
 import { callJira, isConsentError } from './services/jira';
+import { getResyncStatus, requestResync } from './services/resync';
 import { isSchemaReady, requestMigration } from './services/schema';
-import { loadSettings } from './services/settingsStore';
+import { loadSettings, saveSettings } from './services/settingsStore';
 import { refreshIssue } from './services/sync';
 import { createToken, getTokenInfo, revokeToken } from './services/tokenStore';
 import { buildPanelView, buildReadinessView } from './services/views';
-import type { CreatedToken, DemoView, IngestionView, PanelView, ReadinessView, ResolverResult } from './shared/api';
+import type {
+  CreatedToken,
+  DemoView,
+  IngestionView,
+  PanelView,
+  ReadinessView,
+  ResolverResult,
+  RulesSettings,
+  RulesView,
+} from './shared/api';
 import { countOpenFindings } from './storage/findings';
-import { countItemsByKind, getItemsByKeys } from './storage/items';
+import { countItemsByKind, getItemsByKeys, getTrackedProjectKeys } from './storage/items';
 import { countLedger } from './storage/ledger';
 
 /**
@@ -166,6 +176,75 @@ resolver.define('demoReset', () =>
   adminOnly<DemoView>(async () => {
     await requireSchema();
     return resetDemo(Date.now());
+  }),
+);
+
+const buildRulesView = async (): Promise<RulesView> => {
+  const client = api.asUser();
+  const [settings, issueTypes, linkTypes, schemaReady, resync] = await Promise.all([
+    loadSettings(),
+    callJira<Array<{ id: string; name?: string; subtask?: boolean; scope?: { project?: { id?: string } } }>>(
+      client,
+      route`/rest/api/3/issuetype`,
+    ),
+    callJira<{ issueLinkTypes?: Array<{ id: string; name?: string }> }>(client, route`/rest/api/3/issueLinkType`),
+    isSchemaReady(),
+    getResyncStatus(),
+  ]);
+  return {
+    settings: {
+      issueTypeIds: settings.mapping.issueTypeIds,
+      labels: settings.mapping.labels,
+      verifyLinkTypeIds: settings.mapping.verifyLinkTypeIds,
+      severityTable: settings.severityTable,
+      defaultSafetyClass: settings.defaultSafetyClass,
+      projectSafetyClass: settings.projectSafetyClass,
+    },
+    issueTypes: (Array.isArray(issueTypes.data) ? issueTypes.data : [])
+      .filter((type) => type.subtask !== true)
+      .map((type) => ({
+        id: type.id,
+        // A team-managed project has its own copy of each work type; the project id tells them apart.
+        name: type.scope?.project?.id ? `${type.name ?? type.id} (project ${type.scope.project.id})` : (type.name ?? type.id),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    linkTypes: (linkTypes.data?.issueLinkTypes ?? []).map((type) => ({ id: type.id, name: type.name ?? type.id })),
+    projects: schemaReady ? await getTrackedProjectKeys() : [],
+    resync: {
+      state: resync.state,
+      requestedAt: resync.requestedAt,
+      finishedAt: resync.finishedAt,
+      workItemsRead: resync.workItemsRead,
+      workItemsEvaluated: resync.workItemsEvaluated,
+      message: resync.message,
+    },
+  };
+};
+
+resolver.define('getRules', () => adminOnly<RulesView>(buildRulesView));
+
+resolver.define('saveRules', ({ payload }: ResolverRequest) =>
+  adminOnly<RulesView>(async () => {
+    await requireSchema();
+    const input = (payload?.settings ?? {}) as Partial<RulesSettings>;
+    const current = await loadSettings();
+    // Everything is validated again on the way in; unknown or damaged values fall back to what was stored.
+    const saved = await saveSettings({
+      ...current,
+      mapping: {
+        ...current.mapping,
+        issueTypeIds: input.issueTypeIds ?? current.mapping.issueTypeIds,
+        labels: input.labels ?? current.mapping.labels,
+        verifyLinkTypeIds: input.verifyLinkTypeIds ?? current.mapping.verifyLinkTypeIds,
+      },
+      severityTable: input.severityTable ?? current.severityTable,
+      defaultSafetyClass: input.defaultSafetyClass ?? current.defaultSafetyClass,
+      projectSafetyClass: input.projectSafetyClass ?? current.projectSafetyClass,
+    });
+    const mappingChanged = JSON.stringify(saved.mapping) !== JSON.stringify(current.mapping);
+    await requestResync(mappingChanged ? 'full' : 'evaluate', Date.now());
+    console.log(`resolver: rules saved, ${mappingChanged ? 'mapping changed' : 'mapping unchanged'}`);
+    return buildRulesView();
   }),
 );
 

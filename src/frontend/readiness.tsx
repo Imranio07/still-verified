@@ -8,13 +8,21 @@ import ForgeReconciler, {
   Inline,
   Label,
   Lozenge,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  ModalTransition,
   SectionMessage,
   Select,
   Stack,
   Text,
+  TextArea,
   xcss,
 } from '@forge/react';
 import type { ItemView, ReadinessView, StatusName } from '../shared/api';
+import { buildImpactRecord } from '../shared/impactRecord';
 import {
   CommitCard,
   ErrorState,
@@ -187,6 +195,7 @@ const App = () => {
   const [view, setView] = useState<Load<ReadinessView>>({ status: 'loading' });
   const [statusFilter, setStatusFilter] = useState<Option<StatusFilter>>(STATUS_OPTIONS[0] as Option<StatusFilter>);
   const [roleFilter, setRoleFilter] = useState<Option<RoleFilter>>(ROLE_OPTIONS[0] as Option<RoleFilter>);
+  const [record, setRecord] = useState<string | null>(null);
   const reload = useCallback(() => loadInto<ReadinessView>('getReadiness', setView), []);
 
   useEffect(() => {
@@ -315,6 +324,7 @@ const App = () => {
             />
           </Stack>
           <Button onClick={() => void reload()}>Refresh</Button>
+          <Button onClick={() => setRecord(buildImpactRecord(data, Date.now()))}>Export change impact record</Button>
         </Inline>
         <Matrix items={filtered} />
       </Stack>
@@ -341,6 +351,31 @@ const App = () => {
         Still Verified? is an early-warning layer. It shows when test evidence is out of date and does not replace your
         quality management system.
       </Text>
+
+      <ModalTransition>
+        {record !== null && (
+          <Modal onClose={() => setRecord(null)} width="large">
+            <ModalHeader>
+              <ModalTitle>Change impact record for {data.projectKey}</ModalTitle>
+            </ModalHeader>
+            <ModalBody>
+              <Stack space="space.100">
+                <Text>
+                  A plain-text summary of what needs attention, with the commits, test runs and accepted findings behind
+                  it. Select the text and copy it into your change record or release note.
+                </Text>
+                <Label labelFor="impact-record">Record (Markdown)</Label>
+                <TextArea id="impact-record" name="impact-record" value={record} isReadOnly minimumRows={16} isMonospaced />
+              </Stack>
+            </ModalBody>
+            <ModalFooter>
+              <Button appearance="primary" onClick={() => setRecord(null)}>
+                Close
+              </Button>
+            </ModalFooter>
+          </Modal>
+        )}
+      </ModalTransition>
     </Stack>
   );
 };

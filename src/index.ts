@@ -6,6 +6,8 @@ import { describeSummary, ingestEvent, summaryStats } from './services/ingest';
 import { recordAccepted, recordRejected } from './services/ingestStatus';
 import { removeIssue, syncIssue } from './services/jiraSync';
 import type { SyncOutcome } from './services/jiraSync';
+import { runResync } from './services/resync';
+import type { ResyncScope } from './services/resync';
 import { isSchemaReady, migrate, requestMigration } from './services/schema';
 import { loadSettings } from './services/settingsStore';
 import { applySyncOutcome } from './services/sync';
@@ -158,6 +160,11 @@ export const lifecycle = async (): Promise<void> => {
 /** Queue consumer and hourly safety net. Throws on failure so the queue retries. */
 export const runMigrations = async (): Promise<void> => {
   await migrate();
+};
+
+/** Queue consumer: applies changed rules to everything already tracked. */
+export const resync = async (event: { body?: { scope?: ResyncScope } }): Promise<void> => {
+  await runResync(event.body?.scope === 'full' ? 'full' : 'evaluate');
 };
 
 export { handler } from './resolvers';

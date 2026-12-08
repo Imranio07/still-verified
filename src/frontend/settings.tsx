@@ -28,12 +28,13 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { DEMO_STEPS } from '../shared/api';
 import type { CreatedToken, DemoStep, DemoView, IngestionView, IngestOutcomeView } from '../shared/api';
+import { RulesTab } from './rules';
 import { call, Count, ErrorState, IssueLink, loadInto, LoadingState, When } from './ui';
 import type { Load } from './ui';
 
 /**
  * Settings page (Jira settings > Apps > Still Verified?).
- * Tabs: the LabAlert demo, and the CI ingestion endpoint with its token.
+ * Tabs: the LabAlert demo, the CI ingestion endpoint with its token, and the rules.
  */
 
 // ---------------------------------------------------------------------------
@@ -645,6 +646,7 @@ const App = () => (
       <TabList>
         <Tab>Demo</Tab>
         <Tab>CI ingestion</Tab>
+        <Tab>Rules</Tab>
       </TabList>
       <TabPanel>
         <Box xcss={tabPanelStyle}>
@@ -654,6 +656,11 @@ const App = () => (
       <TabPanel>
         <Box xcss={tabPanelStyle}>
           <IngestionTab />
+        </Box>
+      </TabPanel>
+      <TabPanel>
+        <Box xcss={tabPanelStyle}>
+          <RulesTab />
         </Box>
       </TabPanel>
     </Tabs>

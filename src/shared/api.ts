@@ -185,3 +185,46 @@ export interface DemoView {
   counts: { verified: number; stale: number; unverified: number; blocking: number } | null;
   lastAction: { at: number; kind: 'loaded' | 'code-change' | 'test-rerun' | 'reset'; detail: string } | null;
 }
+
+// ---------------------------------------------------------------------------
+// Rules (work type mapping, severity, safety classes)
+// ---------------------------------------------------------------------------
+
+export const RULE_IDS_ORDERED = [
+  'R1_STALE_VERIFICATION',
+  'R2_REQUIREMENT_DRIFT',
+  'R3_UNVERIFIED_RISK_CONTROL',
+  'R4_MISSING_VERIFICATION',
+  'R5_UNTRACED_CHANGE',
+  'R6_FAILED_VERIFICATION',
+] as const;
+export type RuleIdName = (typeof RULE_IDS_ORDERED)[number];
+export type SeverityName = 'blocker' | 'warning';
+
+export interface RulesSettings {
+  issueTypeIds: Record<RoleName, string[]>;
+  labels: Record<RoleName, string[]>;
+  verifyLinkTypeIds: string[];
+  severityTable: Record<SafetyClassName, Record<RuleIdName, SeverityName>>;
+  defaultSafetyClass: SafetyClassName;
+  projectSafetyClass: Record<string, SafetyClassName>;
+}
+
+export interface ResyncView {
+  state: 'idle' | 'queued' | 'running' | 'done' | 'failed';
+  requestedAt: number;
+  finishedAt: number | null;
+  workItemsRead: number;
+  workItemsEvaluated: number;
+  message: string | null;
+}
+
+export interface RulesView {
+  settings: RulesSettings;
+  /** Work types of the site, named in the language of the viewer. Matching uses the id. */
+  issueTypes: Array<{ id: string; name: string }>;
+  linkTypes: Array<{ id: string; name: string }>;
+  /** Projects that have tracked work items. */
+  projects: string[];
+  resync: ResyncView;
+}
