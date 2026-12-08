@@ -11,12 +11,20 @@ export const ITEM_KINDS = ['REQ', 'RC', 'TC', 'CR'] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
 export interface KindMapping {
-  /** Work type names per role, compared without regard to case. */
-  issueTypes: Record<ItemKind, string[]>;
-  /** Labels per role. The fallback when custom work types cannot be created. */
+  /**
+   * Jira work type ids per role. Ids, not names: Jira translates work type
+   * names into the language of whoever reads them, so a name is not a stable key.
+   */
+  issueTypeIds: Record<ItemKind, string[]>;
+  /** Labels per role. The fallback when custom work types cannot be created. Labels are never translated. */
   labels: Record<ItemKind, string[]>;
-  /** Link type names that mean "test case verifies requirement or risk control". */
-  verifyLinkTypes: string[];
+  /** Link type ids that mean "test case verifies requirement or risk control". */
+  verifyLinkTypeIds: string[];
+  /**
+   * Link type names, used only while no link type id is configured. This lets a
+   * site work with the built-in "Relates" link before anything is set up.
+   */
+  verifyLinkTypeNames: string[];
 }
 
 export interface AppSettings {
@@ -28,19 +36,16 @@ export interface AppSettings {
 }
 
 export const DEFAULT_MAPPING: KindMapping = {
-  issueTypes: {
-    REQ: ['Requirement'],
-    RC: ['Risk Control'],
-    TC: ['Test Case'],
-    CR: ['Change Request'],
-  },
+  // Empty until an administrator or the demo loader picks the work types.
+  issueTypeIds: { REQ: [], RC: [], TC: [], CR: [] },
   labels: {
     REQ: ['sv-requirement'],
     RC: ['sv-risk-control'],
     TC: ['sv-test-case'],
     CR: ['sv-change-request'],
   },
-  verifyLinkTypes: ['Verifies', 'Relates'],
+  verifyLinkTypeIds: [],
+  verifyLinkTypeNames: ['Verifies', 'Relates'],
 };
 
 const MAX_NAMES = 20;
@@ -62,19 +67,39 @@ const cleanNames = (value: unknown, fallback: readonly string[]): string[] => {
   return names;
 };
 
-const cleanKindNames = (value: unknown, fallback: Record<ItemKind, string[]>): Record<ItemKind, string[]> => {
+const JIRA_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Jira ids are compared exactly. Numbers are accepted because stored JSON may carry them as such. */
+const cleanIds = (value: unknown, fallback: readonly string[]): string[] => {
+  if (!Array.isArray(value)) return [...fallback];
+  const ids: string[] = [];
+  for (const entry of value) {
+    const id = typeof entry === 'number' ? String(entry) : typeof entry === 'string' ? entry.trim() : '';
+    if (!JIRA_ID.test(id) || ids.includes(id)) continue;
+    ids.push(id);
+    if (ids.length === MAX_NAMES) break;
+  }
+  return ids;
+};
+
+const cleanPerKind = (
+  value: unknown,
+  fallback: Record<ItemKind, string[]>,
+  clean: (entry: unknown, fallbackList: readonly string[]) => string[],
+): Record<ItemKind, string[]> => {
   const source = isRecord(value) ? value : {};
   const result = {} as Record<ItemKind, string[]>;
-  for (const kind of ITEM_KINDS) result[kind] = cleanNames(source[kind], fallback[kind]);
+  for (const kind of ITEM_KINDS) result[kind] = clean(source[kind], fallback[kind]);
   return result;
 };
 
 export const normalizeMapping = (value: unknown): KindMapping => {
   const source = isRecord(value) ? value : {};
   return {
-    issueTypes: cleanKindNames(source.issueTypes, DEFAULT_MAPPING.issueTypes),
-    labels: cleanKindNames(source.labels, DEFAULT_MAPPING.labels),
-    verifyLinkTypes: cleanNames(source.verifyLinkTypes, DEFAULT_MAPPING.verifyLinkTypes),
+    issueTypeIds: cleanPerKind(source.issueTypeIds, DEFAULT_MAPPING.issueTypeIds, cleanIds),
+    labels: cleanPerKind(source.labels, DEFAULT_MAPPING.labels, cleanNames),
+    verifyLinkTypeIds: cleanIds(source.verifyLinkTypeIds, DEFAULT_MAPPING.verifyLinkTypeIds),
+    verifyLinkTypeNames: cleanNames(source.verifyLinkTypeNames, DEFAULT_MAPPING.verifyLinkTypeNames),
   };
 };
 
@@ -107,10 +132,13 @@ const includesName = (names: readonly string[], name: string): boolean => {
 /** Roles are checked in this order, so an ambiguous work item gets a predictable role. */
 const CLASSIFY_ORDER: readonly ItemKind[] = ['TC', 'RC', 'REQ', 'CR'];
 
-/** The role of a work item, or null when it takes no part in verification. The work type wins over labels. */
-export const classifyIssue = (mapping: KindMapping, issueTypeName: string, labels: readonly string[]): ItemKind | null => {
+/**
+ * The role of a work item, or null when it takes no part in verification.
+ * The work type id wins over labels.
+ */
+export const classifyIssue = (mapping: KindMapping, issueTypeId: string, labels: readonly string[]): ItemKind | null => {
   for (const kind of CLASSIFY_ORDER) {
-    if (includesName(mapping.issueTypes[kind], issueTypeName)) return kind;
+    if (issueTypeId !== '' && mapping.issueTypeIds[kind].includes(issueTypeId)) return kind;
   }
   for (const kind of CLASSIFY_ORDER) {
     if (labels.some((label) => includesName(mapping.labels[kind], label))) return kind;
@@ -118,11 +146,21 @@ export const classifyIssue = (mapping: KindMapping, issueTypeName: string, label
   return null;
 };
 
-export const isMappedIssueType = (mapping: KindMapping, issueTypeName: string): boolean =>
-  ITEM_KINDS.some((kind) => includesName(mapping.issueTypes[kind], issueTypeName));
+export const isMappedIssueType = (mapping: KindMapping, issueTypeId: string): boolean =>
+  issueTypeId !== '' && ITEM_KINDS.some((kind) => mapping.issueTypeIds[kind].includes(issueTypeId));
 
-export const isVerifyLinkType = (mapping: KindMapping, linkTypeName: string): boolean =>
-  includesName(mapping.verifyLinkTypes, linkTypeName);
+export interface LinkTypeRef {
+  id?: string;
+  name?: string;
+}
+
+/** By id once ids are configured. Names are only the starting fallback. */
+export const isVerifyLinkType = (mapping: KindMapping, linkType: LinkTypeRef): boolean => {
+  if (mapping.verifyLinkTypeIds.length > 0) {
+    return typeof linkType.id === 'string' && mapping.verifyLinkTypeIds.includes(linkType.id);
+  }
+  return includesName(mapping.verifyLinkTypeNames, linkType.name ?? '');
+};
 
 export const resolveSafetyClass = (
   settings: AppSettings,

@@ -24,39 +24,62 @@ describe('settings', () => {
       defaultSafetyClass: 'B',
       projectSafetyClass: { LAB: 'A', bad: 'C', OPS: 'Z', TOOLONGPROJECTKEY: 'B' },
       mapping: {
-        issueTypes: { REQ: ['  Software Requirement ', 'software requirement', 7, ''], TC: 'Test' },
-        labels: { RC: [] },
-        verifyLinkTypes: ['Tests'],
+        issueTypeIds: { REQ: [' 10041 ', '10041', 10042, 'has space', '', null], TC: '10050' },
+        labels: { RC: [], REQ: ['  Software-Req ', 'software-req', 7] },
+        verifyLinkTypeIds: ['10007'],
+        verifyLinkTypeNames: ['Tests'],
       },
       severityTable: { A: { R6_FAILED_VERIFICATION: 'blocker' } },
     });
     expect(settings.defaultSafetyClass).toBe('B');
     expect(settings.projectSafetyClass).toEqual({ LAB: 'A' });
-    expect(settings.mapping.issueTypes.REQ).toEqual(['Software Requirement']);
-    // Not an array: fall back to the default instead of mapping nothing.
-    expect(settings.mapping.issueTypes.TC).toEqual(['Test Case']);
+    expect(settings.mapping.issueTypeIds.REQ).toEqual(['10041', '10042']);
+    // Not an array: fall back to the default (nothing mapped) instead of guessing.
+    expect(settings.mapping.issueTypeIds.TC).toEqual([]);
     // An explicit empty list is a valid choice: no label marks a risk control.
     expect(settings.mapping.labels.RC).toEqual([]);
-    expect(settings.mapping.verifyLinkTypes).toEqual(['Tests']);
+    expect(settings.mapping.labels.REQ).toEqual(['Software-Req']);
+    expect(settings.mapping.labels.TC).toEqual(['sv-test-case']);
+    expect(settings.mapping.verifyLinkTypeIds).toEqual(['10007']);
+    expect(settings.mapping.verifyLinkTypeNames).toEqual(['Tests']);
     expect(settings.severityTable.A.R6_FAILED_VERIFICATION).toBe('blocker');
     expect(settings.severityTable.C).toEqual(DEFAULT_SEVERITY_TABLE.C);
   });
 
-  it('classifies by work type first, then by label, ignoring case', () => {
-    expect(classifyIssue(DEFAULT_MAPPING, 'Requirement', [])).toBe('REQ');
-    expect(classifyIssue(DEFAULT_MAPPING, 'risk control', [])).toBe('RC');
-    expect(classifyIssue(DEFAULT_MAPPING, 'Task', ['backend', 'SV-Test-Case'])).toBe('TC');
-    expect(classifyIssue(DEFAULT_MAPPING, 'Requirement', ['sv-test-case'])).toBe('REQ');
-    expect(classifyIssue(DEFAULT_MAPPING, 'Task', ['sv-requirement', 'sv-risk-control'])).toBe('RC');
-    expect(classifyIssue(DEFAULT_MAPPING, 'Task', ['other'])).toBeNull();
-    expect(classifyIssue(DEFAULT_MAPPING, '', [])).toBeNull();
+  const mapped = normalizeSettings({
+    mapping: { issueTypeIds: { REQ: ['10041'], RC: ['10042'], TC: ['10043'], CR: ['10044'] } },
+  }).mapping;
+
+  it('classifies by work type id first, then by label', () => {
+    expect(classifyIssue(mapped, '10041', [])).toBe('REQ');
+    expect(classifyIssue(mapped, '10042', [])).toBe('RC');
+    expect(classifyIssue(mapped, '10001', ['backend', 'SV-Test-Case'])).toBe('TC');
+    expect(classifyIssue(mapped, '10041', ['sv-test-case'])).toBe('REQ');
+    expect(classifyIssue(mapped, '10001', ['sv-requirement', 'sv-risk-control'])).toBe('RC');
+    expect(classifyIssue(mapped, '10001', ['other'])).toBeNull();
+    expect(classifyIssue(mapped, '', [])).toBeNull();
   });
 
-  it('recognises mapped work types and verification link types', () => {
-    expect(isMappedIssueType(DEFAULT_MAPPING, 'test case')).toBe(true);
-    expect(isMappedIssueType(DEFAULT_MAPPING, 'Story')).toBe(false);
-    expect(isVerifyLinkType(DEFAULT_MAPPING, 'verifies')).toBe(true);
-    expect(isVerifyLinkType(DEFAULT_MAPPING, 'Blocks')).toBe(false);
+  it('never classifies by work type name, which Jira translates per user', () => {
+    // Before setup no work type is mapped, whatever it is called.
+    expect(classifyIssue(DEFAULT_MAPPING, 'Requirement', [])).toBeNull();
+    expect(classifyIssue(DEFAULT_MAPPING, '', ['sv-requirement'])).toBe('REQ');
+    expect(isMappedIssueType(DEFAULT_MAPPING, 'Requirement')).toBe(false);
+    expect(isMappedIssueType(mapped, '10043')).toBe(true);
+    expect(isMappedIssueType(mapped, '10001')).toBe(false);
+    expect(isMappedIssueType(mapped, '')).toBe(false);
+  });
+
+  it('matches verification links by id once ids are configured, by name before that', () => {
+    expect(isVerifyLinkType(DEFAULT_MAPPING, { id: '10003', name: 'relates' })).toBe(true);
+    expect(isVerifyLinkType(DEFAULT_MAPPING, { id: '10003', name: 'Blocks' })).toBe(false);
+    expect(isVerifyLinkType(DEFAULT_MAPPING, {})).toBe(false);
+
+    const byId = normalizeSettings({ mapping: { verifyLinkTypeIds: ['10007'] } }).mapping;
+    expect(isVerifyLinkType(byId, { id: '10007', name: 'Проверяет' })).toBe(true);
+    // The name no longer counts, even though "Relates" is still in the name list.
+    expect(isVerifyLinkType(byId, { id: '10003', name: 'Relates' })).toBe(false);
+    expect(isVerifyLinkType(byId, { name: 'Verifies' })).toBe(false);
   });
 
   it('resolves the safety class: work item override, then project, then default', () => {

@@ -25,7 +25,7 @@ interface JiraLinkedIssue {
 }
 
 interface JiraIssueLink {
-  type?: { name?: string };
+  type?: { id?: string; name?: string };
   inwardIssue?: JiraLinkedIssue;
   outwardIssue?: JiraLinkedIssue;
 }
@@ -36,7 +36,7 @@ interface JiraIssue {
   fields?: {
     summary?: string;
     description?: unknown;
-    issuetype?: { name?: string };
+    issuetype?: { id?: string };
     labels?: string[];
     project?: { key?: string };
     issuelinks?: JiraIssueLink[];
@@ -111,7 +111,7 @@ export const syncIssue = async (
   }
 
   const fields = issue.fields ?? {};
-  const kind = classifyIssue(settings.mapping, fields.issuetype?.name ?? '', fields.labels ?? []);
+  const kind = classifyIssue(settings.mapping, fields.issuetype?.id ?? '', fields.labels ?? []);
   const previous = await getItemsByIssueId(issue.id);
 
   // A moved work item has a new key. Its old row can no longer be matched by CI data.
@@ -149,7 +149,7 @@ export const syncIssue = async (
   // such as Relates, the direction carries no meaning.
   const linkedKeys = new Set<string>();
   for (const link of fields.issuelinks ?? []) {
-    if (!isVerifyLinkType(settings.mapping, link.type?.name ?? '')) continue;
+    if (!isVerifyLinkType(settings.mapping, link.type ?? {})) continue;
     const otherKey = link.inwardIssue?.key ?? link.outwardIssue?.key;
     if (otherKey) linkedKeys.add(otherKey);
   }

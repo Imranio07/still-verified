@@ -21,6 +21,8 @@ export interface IngestSummary {
   stored: number;
   /** Test results whose key is not a known test case. Always 0 for commits. */
   unmatched: number;
+  /** Commits in the event that reference no requirement, risk control or change request (rule R5). */
+  untraced: number;
   recompute: RecomputeSummary;
 }
 
@@ -71,6 +73,7 @@ const ingestTestResult = async (event: TestResultEvent, now: number): Promise<In
     received: event.results.length,
     stored: testCaseResults.length,
     unmatched: event.results.length - testCaseResults.length,
+    untraced: 0,
     recompute,
   };
 };
@@ -85,13 +88,14 @@ export const ingestEvent = async (event: IngestEvent, now: number): Promise<Inge
   const changes = await loadChanges(stored.changeIds);
   const affected = await findItemsAffectedByChanges(changes);
   const recompute = await recomputeItems(affected, settings, now);
-  await recomputeChanges(stored.changeIds, settings, now);
+  const traceCheck = await recomputeChanges(stored.changeIds, settings, now);
   return {
     type: event.type,
     repo: event.repo,
     received: event.commits.length,
     stored: stored.newChangeIds.length,
     unmatched: 0,
+    untraced: traceCheck.untraced,
     recompute,
   };
 };
@@ -102,7 +106,11 @@ export const describeSummary = (summary: IngestSummary): string => {
     `${summary.recompute.evaluated} work items re-evaluated ` +
     `(${statuses.VERIFIED} verified, ${statuses.STALE} stale, ${statuses.UNVERIFIED} unverified)`;
   if (summary.type === 'code-change') {
-    return `${summary.received} commits from ${summary.repo}, ${summary.stored} new; ${evaluated}.`;
+    const untraced =
+      summary.untraced > 0
+        ? ` ${summary.untraced} of the commits reference no requirement, risk control or change request.`
+        : '';
+    return `${summary.received} commits from ${summary.repo}, ${summary.stored} new; ${evaluated}.${untraced}`;
   }
   return (
     `${summary.received} test results from ${summary.repo}, ${summary.stored} matched a test case, ` +

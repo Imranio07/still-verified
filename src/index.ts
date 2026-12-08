@@ -85,7 +85,7 @@ export const ingest = async (request: WebTriggerRequest): Promise<{ outputKey: I
 
 interface JiraEvent {
   eventType?: string;
-  issue?: { id?: string; key?: string; fields?: { issuetype?: { name?: string } } };
+  issue?: { id?: string; key?: string; fields?: { issuetype?: { id?: string } } };
   changelog?: { items?: Array<{ field?: string }> };
   sourceIssueId?: string;
   destinationIssueId?: string;
@@ -101,7 +101,7 @@ const hasLabelMapping = (settings: AppSettings): boolean =>
 const canSkipIssueEvent = async (event: JiraEvent, settings: AppSettings): Promise<boolean> => {
   const issueId = event.issue?.id;
   if (!issueId) return true;
-  if (isMappedIssueType(settings.mapping, event.issue?.fields?.issuetype?.name ?? '')) return false;
+  if (isMappedIssueType(settings.mapping, event.issue?.fields?.issuetype?.id ?? '')) return false;
   if ((await getItemsByIssueId(issueId)).length > 0) return false;
   if (!hasLabelMapping(settings)) return true;
   if (event.eventType !== 'avi:jira:updated:issue') return false;
