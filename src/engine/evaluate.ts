@@ -327,7 +327,8 @@ const verifiedReason = (pairs: readonly PairDetail[]): string => {
   if (only?.latest) {
     return `${only.testCaseKey} passed on commit ${shortSha(only.latest.commitSha)} and no relevant change was recorded after it.`;
   }
-  return `All ${pairs.length} linked test cases passed and no relevant change was recorded after them.`;
+  const subject = pairs.length === 2 ? 'Both linked test cases' : `All ${pairs.length} linked test cases`;
+  return `${subject} passed and no relevant change was recorded after them.`;
 };
 
 export const evaluateItem = (input: ItemInput): ItemEvaluation => {

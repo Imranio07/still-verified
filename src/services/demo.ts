@@ -100,6 +100,26 @@ const targetKeys = (state: DemoState): string[] =>
     .map((entry) => state.keysByRef[entry.ref])
     .filter((key): key is string => typeof key === 'string');
 
+const demoCounts = async (state: DemoState): Promise<NonNullable<DemoView['counts']> & { total: number }> => {
+  const items = [...(await getItemsByKeys(targetKeys(state))).values()].filter(isTarget);
+  return {
+    total: items.length,
+    verified: items.filter((entry) => entry.status === 'VERIFIED').length,
+    stale: items.filter((entry) => entry.status === 'STALE').length,
+    unverified: items.filter((entry) => entry.status === 'UNVERIFIED' || entry.status === null).length,
+    blocking: items.filter((entry) => entry.blocking).length,
+  };
+};
+
+const plural = (count: number, singular: string, pluralForm = `${singular}s`): string =>
+  `${count} ${count === 1 ? singular : pluralForm}`;
+
+/** "All 14 requirements and risk controls are verified." or "12 of 14 ...". */
+const verifiedSentence = (counts: { verified: number; total: number }): string =>
+  counts.verified === counts.total
+    ? `All ${counts.total} requirements and risk controls are verified.`
+    : `${counts.verified} of ${counts.total} requirements and risk controls are verified.`;
+
 export const getDemoView = async (schemaReady: boolean): Promise<DemoView> => {
   const state = await loadState();
   if (!state) {
@@ -118,13 +138,8 @@ export const getDemoView = async (schemaReady: boolean): Promise<DemoView> => {
   }
   let counts: DemoView['counts'] = null;
   if (schemaReady && state.phase === 'ready') {
-    const items = [...(await getItemsByKeys(targetKeys(state))).values()].filter(isTarget);
-    counts = {
-      verified: items.filter((entry) => entry.status === 'VERIFIED').length,
-      stale: items.filter((entry) => entry.status === 'STALE').length,
-      unverified: items.filter((entry) => entry.status === 'UNVERIFIED' || entry.status === null).length,
-      blocking: items.filter((entry) => entry.blocking).length,
-    };
+    const { total: _total, ...rest } = await demoCounts(state);
+    counts = rest;
   }
   return {
     schemaReady,
@@ -143,6 +158,34 @@ export const getDemoView = async (schemaReady: boolean): Promise<DemoView> => {
 // ---------------------------------------------------------------------------
 // Step 1: project, work types and link type
 // ---------------------------------------------------------------------------
+
+/**
+ * System work type icons for the demo types: a document for requirements, a
+ * lock for risk controls, a checked screen for test cases and an upward arrow
+ * for change requests. Used only when the site offers these system icons.
+ */
+const DEMO_TYPE_AVATARS: Record<ItemKind, string> = { REQ: '10306', RC: '10323', TC: '10300', CR: '10310' };
+
+/**
+ * Gives the demo work types distinct icons. Only types this app created are
+ * touched: they carry the app's own description. A type with the same name
+ * that the site already had keeps its icon.
+ */
+const applyDemoIcons = async (client: Client, typeIds: Record<ItemKind, string>): Promise<void> => {
+  const system = await callJira<{ system?: Array<{ id: string }> }>(client, route`/rest/api/3/avatar/issuetype/system`);
+  const available = new Set((system.data?.system ?? []).map((avatar) => avatar.id));
+  for (const kind of ITEM_KINDS) {
+    const avatarId = DEMO_TYPE_AVATARS[kind];
+    if (!available.has(avatarId)) continue;
+    const type = await callJira<{ description?: string; avatarId?: number }>(client, route`/rest/api/3/issuetype/${typeIds[kind]}`);
+    if (!type.ok || type.data?.description !== DEMO_TYPE_DESCRIPTIONS[kind] || String(type.data?.avatarId) === avatarId) continue;
+    const updated = await callJira(client, route`/rest/api/3/issuetype/${typeIds[kind]}`, {
+      method: 'PUT',
+      body: { avatarId: Number(avatarId) },
+    });
+    if (!updated.ok) console.warn(`demo: icon of work type ${typeIds[kind]} not set (status ${updated.status})`);
+  }
+};
 
 /** Finds or creates the four global work types. Returns null when the site does not allow it. */
 const ensureIssueTypes = async (client: Client): Promise<Record<ItemKind, string> | null> => {
@@ -277,6 +320,7 @@ const rememberMapping = async (
 
 const stepPrepare = async (client: Client, accountId: string): Promise<DemoState> => {
   let typeIds = await ensureIssueTypes(client);
+  if (typeIds) await applyDemoIcons(client, typeIds);
   const linkType = await ensureLinkType(client);
   const project = await createProject(client, accountId);
   if (typeIds && !(await addTypesToProject(client, project.id, typeIds))) typeIds = null;
@@ -429,7 +473,8 @@ export const continueDemoLoad = async (accountId: string, now: number): Promise<
     state.lastAction = {
       at: now,
       kind: 'loaded',
-      detail: `Project ${state.projectKey} was created with ${DEMO_ITEMS.length} work items and a recorded history.`,
+      title: 'Demo project loaded',
+      detail: `Project ${state.projectKey} has ${DEMO_ITEMS.length} work items and a recorded history of commits and test runs. ${verifiedSentence(await demoCounts(state))}`,
     };
     console.log(`demo: project ${state.projectKey} loaded`);
   }
@@ -447,20 +492,21 @@ const readyState = async (): Promise<DemoState> => {
   return state;
 };
 
-const describeRecompute = (summary: IngestSummary): string => {
-  const { statuses } = summary.recompute;
-  return `${statuses.VERIFIED} verified, ${statuses.STALE} stale, ${statuses.UNVERIFIED} unverified among the affected work items.`;
-};
-
 export const simulateCodeChange = async (now: number): Promise<DemoView> => {
   const state = await readyState();
   const change = simulatedChange(state.keysByRef, now);
-  const summary = await ingestPayload(change.payload, now);
+  await ingestPayload(change.payload, now);
   state.lastCommitSha = change.commitSha;
+  const counts = await demoCounts(state);
+  const consequence =
+    counts.stale === 0
+      ? 'No work item became stale.'
+      : `${plural(counts.stale, 'work item is', 'work items are')} now stale, ${plural(counts.blocking, 'blocks', 'block')} a release.`;
   state.lastAction = {
     at: now,
     kind: 'code-change',
-    detail: `Commit ${shortSha(change.commitSha)} changed ${UNIT_CONVERTER_PATHS.join(' and ')}. ${describeRecompute(summary)}`,
+    title: 'Code changed after tests passed',
+    detail: `Commit ${shortSha(change.commitSha)} changed ${UNIT_CONVERTER_PATHS.join(' and ')}. ${consequence}`,
   };
   await saveState(state);
   return getDemoView(true);
@@ -469,14 +515,13 @@ export const simulateCodeChange = async (now: number): Promise<DemoView> => {
 export const simulateTestRerun = async (now: number): Promise<DemoView> => {
   const state = await readyState();
   state.runCounter += 1;
-  const summary = await ingestPayload(
-    testRunPayload(state.keysByRef, state.lastCommitSha, `labalert-ci-${state.runCounter}`, now),
-    now,
-  );
+  await ingestPayload(testRunPayload(state.keysByRef, state.lastCommitSha, `labalert-ci-${state.runCounter}`, now), now);
+  const testCaseCount = DEMO_ITEMS.filter((entry) => entry.kind === 'TC').length;
   state.lastAction = {
     at: now,
     kind: 'test-rerun',
-    detail: `All test cases passed on commit ${shortSha(state.lastCommitSha)}. ${describeRecompute(summary)}`,
+    title: 'Tests re-run, evidence is current',
+    detail: `All ${testCaseCount} test cases passed on commit ${shortSha(state.lastCommitSha)}. ${verifiedSentence(await demoCounts(state))}`,
   };
   await saveState(state);
   return getDemoView(true);
@@ -513,9 +558,16 @@ export const resetDemo = async (now: number): Promise<DemoView> => {
   await stepHistory(state, now);
   await stepEvidence(state, now);
   await recomputeItems(targetKeys(state), settings, now);
+  // Icons are applied here too, so a demo loaded before icons existed gets them.
+  if (state.typeIds) await applyDemoIcons(client, state.typeIds);
 
   state.runCounter = 0;
-  state.lastAction = { at: now, kind: 'reset', detail: 'The demo is back to its first state: every work item is verified.' };
+  state.lastAction = {
+    at: now,
+    kind: 'reset',
+    title: 'Demo reset',
+    detail: `Original texts and history are back, nothing is accepted or requested. ${verifiedSentence(await demoCounts(state))}`,
+  };
   await saveState(state);
   console.log(`demo: project ${state.projectKey} reset`);
   return getDemoView(true);

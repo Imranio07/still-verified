@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
+  Code,
   CodeBlock,
+  DynamicTable,
   Heading,
   Inline,
   List,
@@ -189,10 +191,10 @@ const DemoTab = () => {
         </Inline>
         {counts !== null && (
           <Inline space="space.200" alignBlock="center" shouldWrap>
-            <Count value={counts.verified} label="verified" appearance="added" />
-            <Count value={counts.stale} label="stale" appearance={counts.stale > 0 ? 'important' : 'default'} />
-            <Count value={counts.unverified} label="unverified" appearance={counts.unverified > 0 ? 'removed' : 'default'} />
-            <Count value={counts.blocking} label="blocking a release" appearance={counts.blocking > 0 ? 'removed' : 'default'} />
+            <Count value={counts.verified} label="verified" tone="good" />
+            <Count value={counts.stale} label="stale" tone="attention" />
+            <Count value={counts.unverified} label="unverified" tone="attention" />
+            <Count value={counts.blocking} label="blocking a release" tone="blocking" />
           </Inline>
         )}
         {data.usesLabels && (
@@ -203,8 +205,14 @@ const DemoTab = () => {
       </Stack>
 
       {data.lastAction !== null && (
-        <SectionMessage appearance={data.lastAction.kind === 'code-change' ? 'warning' : 'success'} title={data.lastAction.detail}>
-          <When at={data.lastAction.at} />
+        <SectionMessage
+          appearance={data.lastAction.kind === 'code-change' ? 'warning' : 'success'}
+          title={data.lastAction.title ?? 'Done'}
+        >
+          <Stack space="space.050">
+            <Text>{data.lastAction.detail}</Text>
+            <When at={data.lastAction.at} />
+          </Stack>
         </SectionMessage>
       )}
       {failure}
@@ -228,9 +236,9 @@ const DemoTab = () => {
         </Stack>
         <Stack space="space.100" alignInline="start">
           <Text>
-            2. See what Still Verified? found. Open the risk control and look at its Verification status panel, or open
-            Release readiness in the project. If the panel is not shown on the work item, select the Still Verified?
-            button below the work item title.
+            2. See what Still Verified? found. Open the risk control: the Still Verified? section in the right column shows
+            its status. For details and actions, open Still Verified? from the Apps button below the work item title. The
+            project page Release readiness shows every blocker at once.
           </Text>
           <Inline space="space.150" alignBlock="center" shouldWrap>
             {data.keyRiskControl !== null && (
@@ -347,16 +355,31 @@ const AcceptedOutcome = ({ outcome }: { outcome: IngestOutcomeView }) => (
       <Text size="small">{outcome.detail}</Text>
     ) : (
       <Inline space="space.200" alignBlock="center" shouldWrap>
-        <Count value={outcome.stats.received} label={outcome.type === 'code-change' ? 'commits received' : 'results received'} />
-        <Count value={outcome.stats.verified} label="verified" appearance="added" />
-        <Count value={outcome.stats.stale} label="stale" appearance={outcome.stats.stale > 0 ? 'important' : 'default'} />
+        <Count
+          value={outcome.stats.received}
+          label={
+            outcome.type === 'code-change'
+              ? outcome.stats.received === 1
+                ? 'commit received'
+                : 'commits received'
+              : outcome.stats.received === 1
+                ? 'result received'
+                : 'results received'
+          }
+        />
+        <Count value={outcome.stats.verified} label="verified" tone="good" />
+        <Count value={outcome.stats.stale} label="stale" tone="attention" />
         <Count
           value={outcome.stats.unverified}
           label="unverified"
-          appearance={outcome.stats.unverified > 0 ? 'removed' : 'default'}
+          tone="attention"
         />
-        {outcome.stats.unmatched > 0 && <Count value={outcome.stats.unmatched} label="results without a test case" />}
-        {outcome.stats.untraced > 0 && <Count value={outcome.stats.untraced} label="untraced commits" appearance="important" />}
+        {outcome.stats.unmatched > 0 && (
+          <Count value={outcome.stats.unmatched} label={outcome.stats.unmatched === 1 ? 'result without a test case' : 'results without a test case'} />
+        )}
+        {outcome.stats.untraced > 0 && (
+          <Count value={outcome.stats.untraced} label={outcome.stats.untraced === 1 ? 'untraced commit' : 'untraced commits'} tone="attention" />
+        )}
       </Inline>
     )}
   </Stack>
@@ -368,6 +391,8 @@ const IngestionTab = () => {
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<TokenDialog>(null);
   const [created, setCreated] = useState<CreatedToken | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const reload = useCallback(() => loadInto<IngestionView>('getIngestion', setView), []);
 
   useEffect(() => {
@@ -400,6 +425,20 @@ const IngestionTab = () => {
       const result = await call<{ revoked: true }>('revokeIngestToken');
       if (!result.ok) throw new Error(result.message);
       setCreated(null);
+      await reload();
+    });
+
+  const removeRepository = (repo: string) =>
+    run(async () => {
+      setNotice(null);
+      const result = await call<{ repo: string; reevaluated: number }>('removeRepository', { repo });
+      setRemoving(null);
+      if (!result.ok) throw new Error(result.message);
+      setNotice(
+        `The data of ${result.data.repo} was removed and ${
+          result.data.reevaluated === 1 ? '1 work item was' : `${result.data.reevaluated} work items were`
+        } evaluated again.`,
+      );
       await reload();
     });
 
@@ -496,6 +535,11 @@ const IngestionTab = () => {
             <Text>{error} Nothing was changed.</Text>
           </SectionMessage>
         )}
+        {notice !== null && (
+          <SectionMessage appearance="success" title="Repository data removed">
+            <Text>{notice}</Text>
+          </SectionMessage>
+        )}
       </Stack>
 
       <Stack space="space.150">
@@ -551,14 +595,53 @@ const IngestionTab = () => {
               <Count
                 value={data.counts.openFindings}
                 label={data.counts.openFindings === 1 ? 'open finding' : 'open findings'}
-                appearance={data.counts.openFindings > 0 ? 'important' : 'default'}
+                tone="attention"
               />
-              <Count
-                value={data.counts.blockingFindings}
-                label="blocking"
-                appearance={data.counts.blockingFindings > 0 ? 'removed' : 'default'}
-              />
+              <Count value={data.counts.blockingFindings} label="blocking" tone="blocking" />
             </Inline>
+          </Stack>
+        )}
+
+        {data.repositories.length > 0 && (
+          <Stack space="space.075">
+            <Text weight="medium">Repositories</Text>
+            <DynamicTable
+              label="Repositories that sent data"
+              head={{
+                cells: [
+                  { key: 'repo', content: 'Repository' },
+                  { key: 'commits', content: 'Commits' },
+                  { key: 'runs', content: 'Test runs' },
+                  { key: 'last', content: 'Latest commit' },
+                  { key: 'action', content: '' },
+                ],
+              }}
+              rows={data.repositories.map((repository) => ({
+                key: repository.repo,
+                cells: [
+                  { key: 'repo', content: <Code>{repository.repo}</Code> },
+                  { key: 'commits', content: <Text>{String(repository.commits)}</Text> },
+                  { key: 'runs', content: <Text>{String(repository.testRuns)}</Text> },
+                  {
+                    key: 'last',
+                    content:
+                      repository.lastCommitAt === null ? (
+                        <Text color="color.text.subtle">None</Text>
+                      ) : (
+                        <When at={repository.lastCommitAt} />
+                      ),
+                  },
+                  {
+                    key: 'action',
+                    content: (
+                      <Button appearance="subtle" spacing="compact" isDisabled={busy} onClick={() => setRemoving(repository.repo)}>
+                        Remove data
+                      </Button>
+                    ),
+                  },
+                ],
+              }))}
+            />
           </Stack>
         )}
       </Stack>
@@ -599,6 +682,30 @@ const IngestionTab = () => {
             </ModalFooter>
           </Modal>
         )}
+        {removing !== null && (
+          <Modal onClose={() => setRemoving(null)}>
+            <ModalHeader>
+              <ModalTitle>Remove the data of {removing}?</ModalTitle>
+            </ModalHeader>
+            <ModalBody>
+              <Stack space="space.100">
+                <Text>
+                  Every commit and test run received from this repository is removed, together with the findings and
+                  acceptances that refer to its commits. Work items that used this data are evaluated again right away.
+                </Text>
+                <Text>Use this for data sent by mistake or by a test. It cannot be undone; the CI system can send the data again.</Text>
+              </Stack>
+            </ModalBody>
+            <ModalFooter>
+              <Button appearance="subtle" isDisabled={busy} onClick={() => setRemoving(null)}>
+                Cancel
+              </Button>
+              <LoadingButton appearance="danger" isLoading={busy} onClick={() => void removeRepository(removing)}>
+                Remove data
+              </LoadingButton>
+            </ModalFooter>
+          </Modal>
+        )}
         {dialog === 'revoke' && (
           <Modal onClose={() => setDialog(null)}>
             <ModalHeader>
@@ -633,15 +740,10 @@ const tabPanelStyle = xcss({ paddingBlockStart: 'space.300', width: '100%' });
 
 const App = () => (
   <Stack space="space.300">
-    <Stack space="space.100">
-      <Heading as="h2" size="large">
-        Still Verified?
-      </Heading>
-      <Text>
-        An early-warning layer for verification evidence. It shows when a passed test no longer covers the current code
-        or text. It supports your quality process and does not replace a validated quality management system.
-      </Text>
-    </Stack>
+    <Text>
+      An early-warning layer for verification evidence. It shows when a passed test no longer covers the current code or
+      text. It supports your quality process and does not replace a validated quality management system.
+    </Text>
     <Tabs id="still-verified-settings">
       <TabList>
         <Tab>Demo</Tab>

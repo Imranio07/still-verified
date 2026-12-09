@@ -86,15 +86,32 @@ modules:
       render: native
       title: Still Verified?
 
-  # Verification status of a requirement or risk control, on the work item.
+  # Full verification status of a requirement or risk control, with actions.
   jira:issuePanel:
     - key: verification-status
       resource: panel-ui
       resolver:
         function: resolver-fn
       render: native
-      title: Verification status
+      title: Still Verified?
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  # Always-visible summary in the right column. Shown only on work items that
+  # carry the status property, which the app writes for requirements and risk controls.
+  jira:issueContext:
+    - key: verification-summary
+      resource: context-ui
+      resolver:
+        function: resolver-fn
+      render: native
+      label: Still Verified?
+      title: Verification status
+      dynamicProperties:
+        function: context-status-fn
+      displayConditions:
+        entityPropertyExists:
+          entity: issue
+          propertyKey: still-verified
 
   # Requirements and risk controls of a project with their evidence and blockers.
   jira:projectPage:
@@ -120,12 +137,20 @@ modules:
       timeoutSeconds: 900
     - key: resolver-fn
       handler: index.handler
+    - key: context-status-fn
+      handler: index.contextStatus
 
 resources:
   - key: settings-ui
     path: src/frontend/settings.tsx
   - key: panel-ui
     path: src/frontend/panel.tsx
+  - key: context-ui
+    path: src/frontend/context.tsx
+  # Copy and download buttons for the change impact record (Custom UI in a Frame).
+  # Built by npm run build.
+  - key: export-frame
+    path: static/export
   - key: readiness-ui
     path: src/frontend/readiness.tsx
 

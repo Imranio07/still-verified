@@ -25,6 +25,8 @@ import ForgeReconciler, {
 } from '@forge/react';
 import type { FindingView, ItemView, PanelView, ScopeRuleView } from '../shared/api';
 import {
+  AffectsTests,
+  BlocksReleaseLozenge,
   call,
   CommitCard,
   ErrorState,
@@ -41,7 +43,7 @@ import {
 import type { Load } from './ui';
 
 /**
- * Work item panel "Verification status". Jira shows the panel title, so the
+ * Work item panel "Still Verified?". Jira shows the panel title, so the
  * content starts straight with the status.
  */
 
@@ -63,14 +65,15 @@ const SeverityLozenge = ({ finding }: { finding: FindingView }) => {
 };
 
 const Findings = ({ item }: { item: ItemView }) => (
-  <Stack space="space.150">
-    {item.findings.map((finding) => (
-      <Stack key={`${finding.ruleId}-${finding.testCaseKey ?? 'item'}`} space="space.075">
+  <Stack space="space.200">
+    {item.findings.map((finding, index) => (
+      <Stack key={`${finding.ruleId}-${index}`} space="space.075">
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <SeverityLozenge finding={finding} />
           <Text weight="bold">{finding.ruleName}</Text>
         </Inline>
         <Text>{finding.explanation}</Text>
+        <AffectsTests keys={finding.testCaseKeys} />
         {finding.commits.slice(0, COMMIT_LIMIT).map((commit) => (
           <CommitCard key={commit.commitSha} commit={commit} />
         ))}
@@ -225,11 +228,7 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
     <Stack space="space.200">
       <Inline space="space.100" alignBlock="center" shouldWrap>
         <StatusLozenge status={item.status} isBold />
-        {item.blocking && (
-          <Lozenge appearance="removed" isBold>
-            Blocks release
-          </Lozenge>
-        )}
+        {item.blocking && <BlocksReleaseLozenge />}
         {accepted.length > 0 && openFindings.length === 0 && <Lozenge appearance="new">Accepted with rationale</Lozenge>}
         <Text size="small" color="color.text.subtle">
           {ROLE_NAMES[item.role]}, safety class {item.safetyClass}
@@ -321,7 +320,9 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
         {dialog === 'accept' && (
           <Modal onClose={closeDialog}>
             <ModalHeader>
-              <ModalTitle>Accept {plural(openFindings.length, 'finding')} with a rationale</ModalTitle>
+              <ModalTitle>
+                {openFindings.length === 1 ? 'Accept this finding with a rationale' : `Accept ${plural(openFindings.length, 'finding')} with a rationale`}
+              </ModalTitle>
             </ModalHeader>
             <ModalBody>
               <Stack space="space.150">
@@ -329,11 +330,17 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
                   Accepting keeps the evidence as it is and lifts the block on a release. The findings stay visible on
                   this work item together with your name, the time and your rationale.
                 </Text>
-                {openFindings.map((finding) => (
-                  <Text key={`${finding.ruleId}-${finding.testCaseKey ?? 'item'}`} size="small">
-                    {finding.ruleName}: {finding.explanation}
-                  </Text>
-                ))}
+                <Stack space="space.100">
+                  {openFindings.map((finding, index) => (
+                    <Stack key={`${finding.ruleId}-${index}`} space="space.025">
+                      <Text size="small" weight="bold">
+                        {finding.ruleName}
+                      </Text>
+                      <Text size="small">{finding.explanation}</Text>
+                      <AffectsTests keys={finding.testCaseKeys} />
+                    </Stack>
+                  ))}
+                </Stack>
                 <Stack space="space.050">
                   <Label labelFor="rationale">Rationale</Label>
                   <TextArea

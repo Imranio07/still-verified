@@ -13,6 +13,7 @@ import {
   upsertItem,
 } from '../storage/items';
 import type { TraceItemRecord } from '../storage/items';
+import { deleteStatusProperty } from './issueProperty';
 import { closeFindingsFor } from './recompute';
 
 /**
@@ -79,7 +80,11 @@ const removeItem = async (item: TraceItemRecord, now: number): Promise<SyncOutco
     outcome.affectedTargets.push(...((await getTargetsForTestCases([item.issueKey])).get(item.issueKey) ?? []));
   } else {
     outcome.tracedKeysChanged.push(item.issueKey);
-    if (isTargetKind(item.kind)) await closeFindingsFor(item.issueKey, now);
+    if (isTargetKind(item.kind)) {
+      await closeFindingsFor(item.issueKey, now);
+      // A deleted work item has no property left to remove.
+      if (item.propertyState !== null) await deleteStatusProperty(item.issueId);
+    }
   }
   await deleteItem(item.issueKey);
   return outcome;

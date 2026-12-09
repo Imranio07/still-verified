@@ -12,6 +12,7 @@ const verified: ItemView = {
   safetyClass: 'C',
   status: 'VERIFIED',
   reason: 'ok',
+  headline: 'Current',
   blocking: false,
   findings: [],
   testCases: [],
@@ -24,6 +25,7 @@ const stale: ItemView = {
   safetyClass: 'C',
   status: 'STALE',
   reason: 'Code changed',
+  headline: 'Code changed after test: commit 4f2a9c1',
   blocking: true,
   findings: [
     {
@@ -32,8 +34,8 @@ const stale: ItemView = {
       severity: 'blocker',
       blocking: true,
       waiver: null,
-      explanation: 'Code changed by commit 4f2a9c1 (src/units/glucose.ts) after LAB-17 passed on commit 1a2b3c4.',
-      testCaseKey: 'LAB-17',
+      explanation: 'Commit 4f2a9c1 changed code covered by this risk control after its tests passed.',
+      testCaseKeys: ['LAB-17', 'LAB-18'],
       commits: [
         { repo: 'labalert-core', commitSha: SHA, subject: 'Speed up conversion', author: 'Sam Rivera (fictional)', committedAt: AT, paths: ['src/units/glucose.ts'], totalPaths: 1 },
       ],
@@ -68,6 +70,11 @@ describe('change impact record', () => {
     expect(record).toContain('- Blocking a release: 1');
     expect(record).toContain('### LAB-11 Check the glucose unit');
     expect(record).not.toContain('### LAB-1 Flag glucose');
+    expect(record).toContain(
+      '- Code changed after test [blocker]: Commit 4f2a9c1 changed code covered by this risk control after its tests passed. Affects tests: LAB-17, LAB-18.',
+    );
+    // One cause, one commit line, even though two test cases are affected.
+    expect(record.match(/Commit 4f2a9c1 by/g)).toHaveLength(1);
     expect(record).toContain('Commit 4f2a9c1 by Sam Rivera (fictional), 2026-12-08 14:30 UTC: Speed up conversion (src/units/glucose.ts)');
     expect(record).toContain('Test case LAB-17 Glucose in mmol/L is converted to mg/dL: passed on 1a2b3c4, 2026-12-08 13:30 UTC, run ci-1');
   });

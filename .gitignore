@@ -8,3 +8,6 @@ coverage/
 .env.*
 .forge/
 .claude/settings.local.json
+
+# Built by npm run build
+static/export/index.js

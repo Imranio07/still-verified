@@ -8,8 +8,8 @@ import type { SqlParam } from './db';
 /**
  * The evidence ledger: code changes and verification runs. Rows are only ever
  * added; a repeated delivery of the same event changes nothing. The one
- * exception is `purgeRepository`, which the demo reset uses for the demo
- * repository only.
+ * exception is `purgeRepository`: the demo reset uses it for the demo
+ * repository, and an administrator can remove the data of one repository.
  */
 
 export const pathHash = (path: string): string => sha256Hex(path);
@@ -294,7 +294,7 @@ export const getChangeSummaries = async (changeIds: readonly string[]): Promise<
   return new Map(rows.map((row) => [row.change_id, { subject: row.subject, source: row.source }]));
 };
 
-/** Removes every commit and run of one repository. Used by the demo reset for the demo repository. */
+/** Removes every commit and run of one repository. */
 export const purgeRepository = async (repo: string): Promise<void> => {
   const prefix = `${escapeLike(repo)}@%`;
   await execute('DELETE FROM change_paths WHERE change_id LIKE ?', [prefix]);
@@ -307,4 +307,51 @@ export const purgeRepository = async (repo: string): Promise<void> => {
 export const getRecentChangeIds = async (limit: number): Promise<string[]> => {
   const rows = await query<{ change_id: string }>(`SELECT change_id FROM code_changes ORDER BY committed_at DESC ${limitClause(limit)}`);
   return rows.map((row) => row.change_id);
+};
+
+export interface RepositorySummary {
+  repo: string;
+  commits: number;
+  testRuns: number;
+  lastCommitAt: number | null;
+}
+
+/** Repositories that have data in the ledger, with counts. */
+export const listRepositories = async (): Promise<RepositorySummary[]> => {
+  const commitRows = await query<{ repo: string; total: string | number; last_at: string | number | null }>(
+    'SELECT repo, COUNT(*) AS total, MAX(committed_at) AS last_at FROM code_changes GROUP BY repo',
+  );
+  const runRows = await query<{ repo: string; total: string | number }>(
+    'SELECT repo, COUNT(*) AS total FROM verifications GROUP BY repo',
+  );
+  const byRepo = new Map<string, RepositorySummary>();
+  for (const row of commitRows) {
+    byRepo.set(row.repo, {
+      repo: row.repo,
+      commits: toNumber(row.total),
+      testRuns: 0,
+      lastCommitAt: row.last_at == null ? null : toNumber(row.last_at),
+    });
+  }
+  for (const row of runRows) {
+    const entry = byRepo.get(row.repo) ?? { repo: row.repo, commits: 0, testRuns: 0, lastCommitAt: null };
+    entry.testRuns = toNumber(row.total);
+    byRepo.set(row.repo, entry);
+  }
+  return [...byRepo.values()].sort((a, b) => a.repo.localeCompare(b.repo));
+};
+
+/** Work items whose evaluation uses data of this repository: referenced by its commits or verified by its runs. */
+export const getIssueKeysUsingRepository = async (repo: string): Promise<string[]> => {
+  const tagged = await query<{ issue_key: string }>(
+    `SELECT DISTINCT k.issue_key FROM change_keys k
+       JOIN code_changes c ON c.change_id = k.change_id
+      WHERE c.repo = ?`,
+    [repo],
+  );
+  const verified = await query<{ target_key: string }>(
+    "SELECT DISTINCT target_key FROM verifications WHERE repo = ? AND target_key <> ''",
+    [repo],
+  );
+  return [...new Set([...tagged.map((row) => row.issue_key), ...verified.map((row) => row.target_key)])];
 };

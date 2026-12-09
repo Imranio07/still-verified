@@ -24,6 +24,8 @@ export interface IngestOutcome {
   detail: string;
   /** Numbers of an accepted event, so the settings page can show them as counters. */
   stats?: IngestStats;
+  /** Repository of an accepted event. */
+  repo?: string;
 }
 
 export interface IngestStatus {
@@ -54,3 +56,10 @@ const record = async (field: keyof IngestStatus, outcome: IngestOutcome): Promis
 export const recordAccepted = (outcome: IngestOutcome): Promise<void> => record('lastAccepted', outcome);
 
 export const recordRejected = (outcome: IngestOutcome): Promise<void> => record('lastRejected', outcome);
+
+/** Forgets the last accepted event when it came from a repository whose data was removed. */
+export const clearAcceptedFor = async (repo: string): Promise<void> => {
+  const current = await loadIngestStatus();
+  if (current.lastAccepted?.repo !== repo) return;
+  await kvs.set(STATUS_KEY, { ...current, lastAccepted: null });
+};

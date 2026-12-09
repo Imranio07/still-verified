@@ -64,22 +64,39 @@ export const When = ({ at }: { at: number }) => (
 
 export const shortSha = (commitSha: string): string => commitSha.slice(0, 7);
 
-const STATUS_LOOK: Record<StatusName, { label: string; appearance: 'success' | 'moved' | 'removed' }> = {
+/*
+ * Colour rules, the same on every screen:
+ *   green  - verified, current evidence;
+ *   yellow - needs attention but does not block a release;
+ *   red    - blocks a release, and nothing else;
+ *   grey   - nothing to report, including every zero count.
+ */
+
+const STATUS_LOOK: Record<StatusName, { label: string; appearance: 'success' | 'moved' }> = {
   VERIFIED: { label: 'Verified', appearance: 'success' },
   STALE: { label: 'Stale', appearance: 'moved' },
-  UNVERIFIED: { label: 'Unverified', appearance: 'removed' },
+  UNVERIFIED: { label: 'Unverified', appearance: 'moved' },
 };
 
-export const StatusLozenge = ({ status, isBold = false }: { status: StatusName; isBold?: boolean }) => (
-  <Lozenge appearance={STATUS_LOOK[status].appearance} isBold={isBold}>
+export const statusLabel = (status: StatusName): string => STATUS_LOOK[status].label;
+
+/** `muted` shows the lozenge in grey, for a zero count next to it. */
+export const StatusLozenge = ({ status, isBold = false, muted = false }: { status: StatusName; isBold?: boolean; muted?: boolean }) => (
+  <Lozenge appearance={muted ? 'default' : STATUS_LOOK[status].appearance} isBold={isBold}>
     {STATUS_LOOK[status].label}
   </Lozenge>
 );
 
-const PAIR_LOOK: Record<PairStateName, { label: string; appearance: 'success' | 'moved' | 'removed' | 'default' }> = {
+export const BlocksReleaseLozenge = () => (
+  <Lozenge appearance="removed" isBold>
+    Blocks release
+  </Lozenge>
+);
+
+const PAIR_LOOK: Record<PairStateName, { label: string; appearance: 'success' | 'moved' | 'default' }> = {
   VALID: { label: 'Valid', appearance: 'success' },
   STALE: { label: 'Stale', appearance: 'moved' },
-  FAILED: { label: 'Failed', appearance: 'removed' },
+  FAILED: { label: 'Failed', appearance: 'moved' },
   NO_RUN: { label: 'No run', appearance: 'default' },
 };
 
@@ -89,21 +106,36 @@ export const PairLozenge = ({ state }: { state: PairStateName }) => (
 
 export const IssueLink = ({ issueKey }: { issueKey: string }) => <Link href={`/browse/${issueKey}`}>{issueKey}</Link>;
 
+/** What a count means. A zero is always grey. */
+export type CountTone = 'neutral' | 'good' | 'attention' | 'blocking';
+
+const BADGE_FOR_TONE: Record<CountTone, 'default' | 'success' | 'warning' | 'important'> = {
+  neutral: 'default',
+  good: 'success',
+  attention: 'warning',
+  blocking: 'important',
+};
+
 /** A number with its label, for example "14 verified". */
-export const Count = ({
-  value,
-  label,
-  appearance = 'default',
-}: {
-  value: number;
-  label: string;
-  appearance?: 'default' | 'primary' | 'important' | 'added' | 'removed';
-}) => (
+export const Count = ({ value, label, tone = 'neutral' }: { value: number; label: string; tone?: CountTone }) => (
   <Inline space="space.075" alignBlock="center">
-    <Badge appearance={appearance}>{value}</Badge>
+    <Badge appearance={value === 0 ? 'default' : BADGE_FOR_TONE[tone]}>{value}</Badge>
     <Text size="small">{label}</Text>
   </Inline>
 );
+
+/** "Affects tests: LAB-17, LAB-18" with links. */
+export const AffectsTests = ({ keys }: { keys: readonly string[] }) =>
+  keys.length === 0 ? null : (
+    <Inline space="space.075" alignBlock="center" shouldWrap>
+      <Text size="small" color="color.text.subtle">
+        {keys.length === 1 ? 'Affects test:' : 'Affects tests:'}
+      </Text>
+      {keys.map((key) => (
+        <IssueLink key={key} issueKey={key} />
+      ))}
+    </Inline>
+  );
 
 const cardStyle = xcss({
   padding: 'space.150',

@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
+  Code,
   DynamicTable,
   EmptyState,
+  Frame,
   Heading,
   Inline,
   Label,
@@ -21,9 +23,14 @@ import ForgeReconciler, {
   TextArea,
   xcss,
 } from '@forge/react';
+import { events } from '@forge/bridge';
 import type { ItemView, ReadinessView, StatusName } from '../shared/api';
+import { EXPORT_READY_EVENT, EXPORT_RECORD_EVENT } from '../shared/exportEvents';
 import { buildImpactRecord } from '../shared/impactRecord';
+import { clip, groupBlockers } from '../shared/present';
+import type { BlockerLine } from '../shared/present';
 import {
+  BlocksReleaseLozenge,
   CommitCard,
   ErrorState,
   IssueLink,
@@ -32,6 +39,7 @@ import {
   NotReadyState,
   plural,
   RunSummary,
+  shortSha,
   StatusLozenge,
 } from './ui';
 import type { Load } from './ui';
@@ -145,11 +153,7 @@ const Matrix = ({ items }: { items: ItemView[] }) => (
           content: (
             <Stack space="space.050" alignInline="start">
               <StatusLozenge status={item.status} />
-              {item.blocking && (
-                <Lozenge appearance="removed" isBold>
-                  Blocks release
-                </Lozenge>
-              )}
+              {item.blocking && <BlocksReleaseLozenge />}
               {!item.blocking && item.findings.some((finding) => finding.waiver !== null) && (
                 <Lozenge appearance="new">Accepted</Lozenge>
               )}
@@ -179,11 +183,16 @@ const Matrix = ({ items }: { items: ItemView[] }) => (
         { key: 'run', content: <RunSummary run={latestRun(item)} /> },
         {
           key: 'reason',
-          content: (
-            <Text size="small" maxLines={3}>
-              {item.reason}
-            </Text>
-          ),
+          content:
+            item.headline === 'Current' ? (
+              <Text size="small" color="color.text.subtle">
+                Current
+              </Text>
+            ) : (
+              <Text size="small" maxLines={2}>
+                {item.headline}
+              </Text>
+            ),
         },
       ],
     }))}
@@ -191,12 +200,59 @@ const Matrix = ({ items }: { items: ItemView[] }) => (
   />
 );
 
+/** Issue keys as links: "LAB-2", "LAB-2 and LAB-11", "LAB-2, LAB-5 and LAB-11". */
+const KeyList = ({ keys }: { keys: readonly string[] }) => (
+  <Inline space="space.050" alignBlock="center" shouldWrap>
+    {keys.map((key, index) => (
+      <Inline key={key} space="space.050" alignBlock="center">
+        <IssueLink issueKey={key} />
+        {index < keys.length - 2 && <Text>,</Text>}
+        {index === keys.length - 2 && <Text>and</Text>}
+      </Inline>
+    ))}
+  </Inline>
+);
+
+const BlockerRow = ({ line }: { line: BlockerLine }) =>
+  line.kind === 'commit' ? (
+    <Inline space="space.075" alignBlock="center" shouldWrap>
+      <Text>Commit</Text>
+      <Code>{shortSha(line.commit.commitSha)}</Code>
+      {line.commit.subject !== '' && <Text>({clip(line.commit.subject)})</Text>}
+      <Text>changed code covered by</Text>
+      <KeyList keys={line.itemKeys} />
+    </Inline>
+  ) : (
+    <Inline space="space.075" alignBlock="center" shouldWrap>
+      <IssueLink issueKey={line.itemKey} />
+      <Text>{line.text}</Text>
+    </Inline>
+  );
+
+/** Sends the record to the export frame, also when the frame asks for it after loading. */
+const useExportFrame = (record: { text: string; fileName: string } | null): void => {
+  useEffect(() => {
+    if (record === null) return undefined;
+    void events.emit(EXPORT_RECORD_EVENT, record);
+    const subscription = events.on(EXPORT_READY_EVENT, () => {
+      void events.emit(EXPORT_RECORD_EVENT, record);
+    });
+    return () => {
+      void subscription.then((active) => active.unsubscribe());
+    };
+  }, [record]);
+};
+
+const recordFileName = (projectKey: string, at: number): string =>
+  `change-impact-${projectKey}-${new Date(at).toISOString().slice(0, 10)}.md`;
+
 const App = () => {
   const [view, setView] = useState<Load<ReadinessView>>({ status: 'loading' });
   const [statusFilter, setStatusFilter] = useState<Option<StatusFilter>>(STATUS_OPTIONS[0] as Option<StatusFilter>);
   const [roleFilter, setRoleFilter] = useState<Option<RoleFilter>>(ROLE_OPTIONS[0] as Option<RoleFilter>);
-  const [record, setRecord] = useState<string | null>(null);
+  const [record, setRecord] = useState<{ text: string; fileName: string } | null>(null);
   const reload = useCallback(() => loadInto<ReadinessView>('getReadiness', setView), []);
+  useExportFrame(record);
 
   useEffect(() => {
     void reload();
@@ -241,18 +297,19 @@ const App = () => {
 
   const count = (status: StatusName): number => data.items.filter((item) => item.status === status).length;
   const blockers = sorted.filter((item) => item.blocking);
+  const blockerLines = groupBlockers(sorted);
 
   return (
     <Stack space="space.300">
       <Inline space="space.200" shouldWrap>
         <Tile value={count('VERIFIED')} label="evidence is current">
-          <StatusLozenge status="VERIFIED" />
+          <StatusLozenge status="VERIFIED" muted={count('VERIFIED') === 0} />
         </Tile>
         <Tile value={count('STALE')} label="changed after the last test">
-          <StatusLozenge status="STALE" />
+          <StatusLozenge status="STALE" muted={count('STALE') === 0} />
         </Tile>
         <Tile value={count('UNVERIFIED')} label="no valid test evidence">
-          <StatusLozenge status="UNVERIFIED" />
+          <StatusLozenge status="UNVERIFIED" muted={count('UNVERIFIED') === 0} />
         </Tile>
         <Tile value={blockers.length} label="must be resolved or accepted">
           <Lozenge appearance={blockers.length > 0 ? 'removed' : 'default'} isBold={blockers.length > 0}>
@@ -267,15 +324,13 @@ const App = () => {
           title={`${plural(blockers.length, 'work item blocks', 'work items block')} a release`}
         >
           <Stack space="space.100">
-            {blockers.slice(0, BLOCKER_LIMIT).map((item) => (
-              <Inline key={item.key} space="space.100" alignBlock="center" shouldWrap>
-                <IssueLink issueKey={item.key} />
-                <Text>{item.reason}</Text>
-              </Inline>
+            {blockerLines.slice(0, BLOCKER_LIMIT).map((line) => (
+              <BlockerRow key={line.kind === 'commit' ? `${line.commit.repo}@${line.commit.commitSha}` : line.itemKey} line={line} />
             ))}
-            {blockers.length > BLOCKER_LIMIT && (
+            {blockerLines.length > BLOCKER_LIMIT && (
               <Text size="small">
-                and {blockers.length - BLOCKER_LIMIT} more. Choose "Blocking a release" in the filter below to see all.
+                and {plural(blockerLines.length - BLOCKER_LIMIT, 'more cause')}. Choose "Blocking a release" in the filter
+                below to see every blocked work item.
               </Text>
             )}
             <Text size="small">
@@ -324,7 +379,14 @@ const App = () => {
             />
           </Stack>
           <Button onClick={() => void reload()}>Refresh</Button>
-          <Button onClick={() => setRecord(buildImpactRecord(data, Date.now()))}>Export change impact record</Button>
+          <Button
+            onClick={() => {
+              const now = Date.now();
+              setRecord({ text: buildImpactRecord(data, now), fileName: recordFileName(data.projectKey, now) });
+            }}
+          >
+            Export change impact record
+          </Button>
         </Inline>
         <Matrix items={filtered} />
       </Stack>
@@ -361,11 +423,12 @@ const App = () => {
             <ModalBody>
               <Stack space="space.100">
                 <Text>
-                  A plain-text summary of what needs attention, with the commits, test runs and accepted findings behind
-                  it. Select the text and copy it into your change record or release note.
+                  What needs attention, with the commits, test runs and accepted findings behind it, as Markdown for a
+                  change record or release note.
                 </Text>
-                <Label labelFor="impact-record">Record (Markdown)</Label>
-                <TextArea id="impact-record" name="impact-record" value={record} isReadOnly minimumRows={16} isMonospaced />
+                <Label labelFor="impact-record">Record</Label>
+                <TextArea id="impact-record" name="impact-record" value={record.text} isReadOnly minimumRows={16} isMonospaced />
+                <Frame resource="export-frame" />
               </Stack>
             </ModalBody>
             <ModalFooter>

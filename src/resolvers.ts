@@ -14,6 +14,7 @@ import { callJira, isConsentError } from './services/jira';
 import { getResyncStatus, requestResync } from './services/resync';
 import { isSchemaReady, requestMigration } from './services/schema';
 import { loadSettings, saveSettings } from './services/settingsStore';
+import { getRepositories, removeRepositoryData } from './services/repositories';
 import { refreshIssue } from './services/sync';
 import { createToken, getTokenInfo, revokeToken } from './services/tokenStore';
 import { buildPanelView, buildReadinessView } from './services/views';
@@ -110,7 +111,9 @@ resolver.define('getIngestion', () =>
     if (!schemaReady) await requestMigration('settings-page');
 
     let counts: IngestionView['counts'] = null;
+    let repositories: IngestionView['repositories'] = [];
     if (schemaReady) {
+      repositories = await getRepositories();
       const [items, ledger, findings] = await Promise.all([countItemsByKind(), countLedger(), countOpenFindings()]);
       counts = {
         requirements: items.REQ,
@@ -123,7 +126,15 @@ resolver.define('getIngestion', () =>
         blockingFindings: findings.blocking,
       };
     }
-    return { schemaReady, webTriggerUrl, token, lastAccepted: status.lastAccepted, lastRejected: status.lastRejected, counts };
+    return {
+      schemaReady,
+      repositories,
+      webTriggerUrl,
+      token,
+      lastAccepted: status.lastAccepted,
+      lastRejected: status.lastRejected,
+      counts,
+    };
   }),
 );
 
@@ -140,6 +151,13 @@ resolver.define('revokeIngestToken', () =>
     await revokeToken();
     console.log('resolver: ingestion token revoked');
     return { revoked: true };
+  }),
+);
+
+resolver.define('removeRepository', ({ payload }: ResolverRequest) =>
+  adminOnly<{ repo: string; reevaluated: number }>(async () => {
+    await requireSchema();
+    return removeRepositoryData(payload?.repo, Date.now());
   }),
 );
 

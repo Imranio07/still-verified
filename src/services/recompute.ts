@@ -13,7 +13,14 @@ import type {
   Waiver,
 } from '../engine/types';
 import { getActiveWaivers, resolveAllFindings, syncFindings } from '../storage/findings';
-import { getAllIncludeRules, getItemsByKeys, getScopeRules, getTestCasesForTargets, updateEvaluation } from '../storage/items';
+import {
+  getAllIncludeRules,
+  getItemsByKeys,
+  getScopeRules,
+  getTestCasesForTargets,
+  setPropertyState,
+  updateEvaluation,
+} from '../storage/items';
 import type { TraceItemRecord } from '../storage/items';
 import {
   getChangeIdsTaggedWith,
@@ -23,6 +30,7 @@ import {
   literalPrefix,
   loadChanges,
 } from '../storage/ledger';
+import { propertyState, writeStatusProperty } from './issueProperty';
 
 /**
  * Evaluation and recomputation. `evaluateTargets` loads the part of the ledger
@@ -168,6 +176,11 @@ export const recomputeItems = async (
     const key = item.issueKey;
     const sync = await syncFindings(key, evaluation.findings, safetyClass, now);
     await updateEvaluation(key, evaluation.status, evaluation.reason, evaluation.blocking, now);
+    // Keep the work item property in step, writing only when it changes.
+    const state = propertyState(evaluation.status, evaluation.blocking);
+    if (item.propertyState !== state && (await writeStatusProperty(item.issueId, evaluation.status, evaluation.blocking))) {
+      await setPropertyState(key, state);
+    }
 
     summary.evaluated += 1;
     summary.statuses[evaluation.status] += 1;

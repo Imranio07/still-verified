@@ -1,7 +1,8 @@
 import type { AppSettings } from '../domain/settings';
 import { changeId, compareIssueKeys } from '../engine/evaluate';
-import type { EvidenceRef, Finding, RuleId, Verification } from '../engine/types';
-import type { CommitView, FindingView, ItemView, PanelView, ReadinessView, RunView } from '../shared/api';
+import type { EvidenceRef, Finding, Verification } from '../engine/types';
+import type { ItemView, PanelView, ReadinessView, RunView } from '../shared/api';
+import { groupFindings, itemHeadline } from '../shared/present';
 import { getLatestReverifyRequests, getOpenChangeFindings } from '../storage/findings';
 import { countTargetsByProject, getItemsByKeys, getTargetsByProject, getTargetsForTestCases } from '../storage/items';
 import { getChangeSummaries, loadChanges } from '../storage/ledger';
@@ -12,15 +13,6 @@ import type { EvaluatedTarget } from './recompute';
  * Read models for the screens. They run the engine on the current ledger, so a
  * screen always shows what the engine would decide right now.
  */
-
-export const RULE_NAMES: Record<RuleId, string> = {
-  R1_STALE_VERIFICATION: 'Code changed after test',
-  R2_REQUIREMENT_DRIFT: 'Text changed after test',
-  R3_UNVERIFIED_RISK_CONTROL: 'Risk control not verified',
-  R4_MISSING_VERIFICATION: 'Verification missing',
-  R5_UNTRACED_CHANGE: 'Untraced change',
-  R6_FAILED_VERIFICATION: 'Test failed',
-};
 
 const READINESS_ITEM_LIMIT = 100;
 const UNTRACED_LIMIT = 20;
@@ -38,73 +30,37 @@ const toRunView = (run: Verification): RunView => ({
   source: run.source,
 });
 
-const commitEvidence = (finding: Finding): Array<Extract<EvidenceRef, { type: 'commit' }>> =>
-  finding.evidence.filter((entry): entry is Extract<EvidenceRef, { type: 'commit' }> => entry.type === 'commit');
+const commitIds = (finding: Finding): string[] =>
+  finding.evidence.flatMap((entry: EvidenceRef) => (entry.type === 'commit' ? [entry.changeId] : []));
 
 export const buildItemViews = async (evaluated: readonly EvaluatedTarget[]): Promise<ItemView[]> => {
   const testCaseKeys = unique(evaluated.flatMap((entry) => entry.evaluation.testCases.map((pair) => pair.testCaseKey)));
-  const changeIds = unique(
-    evaluated.flatMap((entry) => entry.evaluation.findings.flatMap((finding) => commitEvidence(finding).map((c) => c.changeId))),
-  );
+  const changeIds = unique(evaluated.flatMap((entry) => entry.evaluation.findings.flatMap(commitIds)));
   const [testCases, summaries] = await Promise.all([getItemsByKeys(testCaseKeys), getChangeSummaries(changeIds)]);
-
-  const toFindingView = (entry: EvaluatedTarget, finding: Finding): FindingView => {
-    const waiver = finding.waiverId === null ? undefined : entry.waivers.find((w) => w.id === finding.waiverId);
-    const runEvidence = finding.evidence.find(
-      (e): e is Extract<EvidenceRef, { type: 'verification' }> => e.type === 'verification',
-    );
-    return {
-      ruleId: finding.ruleId,
-      ruleName: RULE_NAMES[finding.ruleId],
-      severity: finding.severity,
-      blocking: finding.blocking,
-      waiver: waiver ? { rationale: waiver.rationale, acceptedBy: waiver.acceptedBy, acceptedAt: waiver.acceptedAt } : null,
-      explanation: finding.explanation,
-      testCaseKey: finding.testCaseKey,
-      commits: commitEvidence(finding).map(
-        (commit): CommitView => ({
-          repo: commit.repo,
-          commitSha: commit.commitSha,
-          subject: summaries.get(commit.changeId)?.subject ?? '',
-          author: commit.author,
-          committedAt: commit.committedAt,
-          paths: commit.paths,
-          totalPaths: commit.totalPaths,
-        }),
-      ),
-      run: runEvidence
-        ? {
-            testCaseKey: runEvidence.testCaseKey,
-            result: runEvidence.result,
-            repo: runEvidence.repo,
-            commitSha: runEvidence.commitSha,
-            executedAt: runEvidence.executedAt,
-            runId: runEvidence.runId,
-            source: runEvidence.source,
-          }
-        : null,
-    };
-  };
+  const subjects = new Map([...summaries].map(([id, summary]) => [id, summary.subject]));
 
   return evaluated
-    .map(
-      (entry): ItemView => ({
+    .map((entry): ItemView => {
+      const role = entry.item.kind === 'RC' ? 'RC' : 'REQ';
+      const findings = groupFindings(entry.evaluation, role, entry.waivers, subjects);
+      return {
         key: entry.item.issueKey,
         summary: entry.item.summary,
-        role: entry.item.kind === 'RC' ? 'RC' : 'REQ',
+        role,
         safetyClass: entry.safetyClass,
         status: entry.evaluation.status,
         reason: entry.evaluation.reason,
+        headline: itemHeadline(entry.evaluation.status, findings),
         blocking: entry.evaluation.blocking,
-        findings: entry.evaluation.findings.map((finding) => toFindingView(entry, finding)),
+        findings,
         testCases: entry.evaluation.testCases.map((pair) => ({
           key: pair.testCaseKey,
           summary: testCases.get(pair.testCaseKey)?.summary ?? '',
           state: pair.state,
           latest: pair.latest ? toRunView(pair.latest) : null,
         })),
-      }),
-    )
+      };
+    })
     .sort((a, b) => compareIssueKeys(a.key, b.key));
 };
 

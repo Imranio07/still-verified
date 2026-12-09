@@ -18,7 +18,8 @@ const itemLines = (item: ItemView): string[] => {
     `- Status: ${STATUS_TEXT[item.status]}${item.blocking ? ' (blocks release)' : ''}`,
   ];
   for (const finding of item.findings) {
-    lines.push(`- ${finding.ruleName} [${finding.waiver ? 'accepted' : finding.severity}]: ${finding.explanation}`);
+    const affects = finding.testCaseKeys.length > 0 ? ` Affects ${finding.testCaseKeys.length === 1 ? 'test' : 'tests'}: ${finding.testCaseKeys.join(', ')}.` : '';
+    lines.push(`- ${finding.ruleName} [${finding.waiver ? 'accepted' : finding.severity}]: ${finding.explanation}${affects}`);
     for (const commit of finding.commits) {
       const paths = commit.paths.length > 0 ? ` (${commit.paths.join(', ')})` : '';
       lines.push(`  - Commit ${short(commit.commitSha)} by ${commit.author}, ${day(commit.committedAt)} UTC: ${commit.subject}${paths}`);

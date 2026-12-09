@@ -22,6 +22,8 @@ export interface TraceItemRecord {
   blocking: boolean;
   evaluatedAt: number | null;
   updatedAt: number;
+  /** Last value written to the work item property, or null when none was written. */
+  propertyState: string | null;
 }
 
 interface TraceItemRow {
@@ -38,11 +40,12 @@ interface TraceItemRow {
   blocking: number;
   evaluated_at: string | number | null;
   updated_at: string | number;
+  property_state: string | null;
 }
 
 const ITEM_COLUMNS =
   'issue_key, issue_id, project_key, kind, summary, safety_class_override, fingerprint, fingerprint_changed_at, ' +
-  'status, status_reason, blocking, evaluated_at, updated_at';
+  'status, status_reason, blocking, evaluated_at, updated_at, property_state';
 
 const toRecord = (row: TraceItemRow): TraceItemRecord => ({
   issueKey: row.issue_key,
@@ -58,6 +61,7 @@ const toRecord = (row: TraceItemRow): TraceItemRecord => ({
   blocking: row.blocking === 1,
   evaluatedAt: toNullableNumber(row.evaluated_at),
   updatedAt: toNumber(row.updated_at),
+  propertyState: row.property_state ?? null,
 });
 
 export const getItemsByKeys = async (keys: readonly string[]): Promise<Map<string, TraceItemRecord>> => {
@@ -278,4 +282,8 @@ export const getTrackedKeys = async (targetsOnly: boolean, limit: number): Promi
 export const getTrackedProjectKeys = async (): Promise<string[]> => {
   const rows = await query<{ project_key: string }>('SELECT DISTINCT project_key FROM trace_items ORDER BY project_key');
   return rows.map((row) => row.project_key);
+};
+
+export const setPropertyState = async (issueKey: string, state: string | null): Promise<void> => {
+  await execute('UPDATE trace_items SET property_state = ? WHERE issue_key = ?', [state, issueKey]);
 };

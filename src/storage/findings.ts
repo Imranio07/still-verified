@@ -233,10 +233,17 @@ export const getLatestReverifyRequests = async (targetKeys: readonly string[]): 
   return latest;
 };
 
+/** Removes findings and waivers of the commits of one repository (rule R5). */
+export const purgeChangeRecords = async (repo: string): Promise<void> => {
+  const prefix = `${repo.replace(/[\\%_]/g, '\\$&')}@%`;
+  await execute('DELETE FROM findings WHERE subject_key LIKE ?', [prefix]);
+  await execute('DELETE FROM waivers WHERE subject_key LIKE ?', [prefix]);
+};
+
 /**
  * Removes findings, waivers and re-verification requests of the given work
- * items, and findings and waivers of one repository's commits. Used only by
- * the demo reset, for demo work items and the demo repository.
+ * items, and the records of one repository's commits. Used only by the demo
+ * reset, for demo work items and the demo repository.
  */
 export const purgeDemoRecords = async (issueKeys: readonly string[], repo: string): Promise<void> => {
   for (const part of chunk([...new Set(issueKeys)], 200)) {
@@ -245,7 +252,13 @@ export const purgeDemoRecords = async (issueKeys: readonly string[], repo: strin
     await execute(`DELETE FROM waivers WHERE subject_key IN (${inList})`, part);
     await execute(`DELETE FROM reverify_requests WHERE target_key IN (${inList})`, part);
   }
-  const prefix = `${repo.replace(/[\\%_]/g, '\\$&')}@%`;
-  await execute('DELETE FROM findings WHERE subject_key LIKE ?', [prefix]);
-  await execute('DELETE FROM waivers WHERE subject_key LIKE ?', [prefix]);
+  await purgeChangeRecords(repo);
+};
+
+/** Work items with at least one open finding. */
+export const getItemsWithOpenFindings = async (): Promise<string[]> => {
+  const rows = await query<{ subject_key: string }>(
+    "SELECT DISTINCT subject_key FROM findings WHERE resolved_at IS NULL AND subject_type = 'item'",
+  );
+  return rows.map((row) => row.subject_key);
 };

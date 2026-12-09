@@ -12,7 +12,8 @@ import { isSchemaReady, migrate, requestMigration } from './services/schema';
 import { loadSettings } from './services/settingsStore';
 import { applySyncOutcome } from './services/sync';
 import { verifyToken } from './services/tokenStore';
-import { getItemsByIssueId } from './storage/items';
+import { getItemsByIssueId, getItemsByKeys } from './storage/items';
+import { statusLozenge } from './services/issueProperty';
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -64,7 +65,7 @@ export const ingest = async (request: WebTriggerRequest): Promise<{ outputKey: I
     const summary = await ingestEvent(parsed.event, now);
     const detail = describeSummary(summary);
     console.log(`ingest: accepted ${summary.type}: ${detail}`);
-    await recordAccepted({ at: now, type: summary.type, detail, stats: summaryStats(summary) });
+    await recordAccepted({ at: now, type: summary.type, detail, stats: summaryStats(summary), repo: summary.repo });
     return { outputKey: 'accepted' };
   } catch (error) {
     console.error(`ingest: failed: ${errorText(error)}`);
@@ -165,6 +166,25 @@ export const runMigrations = async (): Promise<void> => {
 /** Queue consumer: applies changed rules to everything already tracked. */
 export const resync = async (event: { body?: { scope?: ResyncScope } }): Promise<void> => {
   await runResync(event.body?.scope === 'full' ? 'full' : 'evaluate');
+};
+
+/**
+ * Status next to the Still Verified? section in the right column of the issue
+ * view. Jira asks for it when the section is first expanded and after it is
+ * collapsed again.
+ */
+export const contextStatus = async (payload: { extension?: { issue?: { key?: string } } }) => {
+  const notEvaluated = { status: { type: 'lozenge', value: { label: 'Not evaluated', type: 'default' } } };
+  try {
+    const key = payload?.extension?.issue?.key;
+    if (!key || !(await isSchemaReady())) return notEvaluated;
+    const item = (await getItemsByKeys([key])).get(key);
+    if (!item || item.status === null || (item.kind !== 'REQ' && item.kind !== 'RC')) return notEvaluated;
+    return { status: { type: 'lozenge', value: statusLozenge(item.status, item.blocking) } };
+  } catch (error) {
+    console.error(`context-status: failed: ${errorText(error)}`);
+    return notEvaluated;
+  }
 };
 
 export { handler } from './resolvers';

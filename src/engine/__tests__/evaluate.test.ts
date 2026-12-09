@@ -302,7 +302,15 @@ describe('several test cases on one requirement', () => {
 
   it('is VERIFIED only when every linked test case is valid', () => {
     const second = run('v2', { tc: 'TC-89', target: 'REQ-7', commit: 'fix', at: at(11) });
-    expect(evaluate(req, [passOnFix, second], [fix]).status).toBe('VERIFIED');
+    const result = evaluate(req, [passOnFix, second], [fix]);
+    expect(result.status).toBe('VERIFIED');
+    expect(result.reason).toBe('Both linked test cases passed and no relevant change was recorded after them.');
+  });
+
+  it('words the verified reason for three or more test cases', () => {
+    const three = item('REQ-7', { tcs: ['TC-88', 'TC-89', 'TC-90'] });
+    const runs = ['TC-88', 'TC-89', 'TC-90'].map((tc, i) => run(`v${i}`, { tc, target: 'REQ-7', commit: 'fix', at: at(10 + i) }));
+    expect(evaluate(three, runs, [fix]).reason).toBe('All 3 linked test cases passed and no relevant change was recorded after them.');
   });
 
   it('reports only the stale test case when the other was re-run', () => {

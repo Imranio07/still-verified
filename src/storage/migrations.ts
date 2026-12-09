@@ -9,7 +9,7 @@ import { migrationRunner } from '@forge/sql';
  * Forge SQL has no foreign keys. Rows are tied together by work item key and
  * by change id (`repo@commitSha`).
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const MIGRATIONS: ReadonlyArray<readonly [name: string, statement: string]> = [
   [
@@ -161,6 +161,12 @@ const MIGRATIONS: ReadonlyArray<readonly [name: string, statement: string]> = [
       PRIMARY KEY (id),
       KEY idx_reverify_target (target_key, requested_at)
     )`,
+  ],
+  [
+    // What was last written to the work item property that shows the status
+    // in the issue view, so the property is only written when it changes.
+    'v011_add_trace_items_property_state',
+    'ALTER TABLE trace_items ADD COLUMN IF NOT EXISTS property_state VARCHAR(40) NULL',
   ],
 ];
 

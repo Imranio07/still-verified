@@ -41,15 +41,18 @@ export interface WaiverView {
   acceptedAt: number;
 }
 
+/** One cause, possibly shared by several test cases. See `groupFindings` in present.ts. */
 export interface FindingView {
   ruleId: string;
-  /** Short name of the rule, for example "Stale verification". */
+  /** Short name of the rule, for example "Code changed after test". */
   ruleName: string;
   severity: 'blocker' | 'warning';
   blocking: boolean;
   waiver: WaiverView | null;
+  /** One short sentence. File names are not repeated here: they are on the commit cards. */
   explanation: string;
-  testCaseKey: string | null;
+  /** Test cases the cause affects. Empty when the sentence already names them. */
+  testCaseKeys: string[];
   commits: CommitView[];
   run: RunView | null;
 }
@@ -67,7 +70,10 @@ export interface ItemView {
   role: 'REQ' | 'RC';
   safetyClass: SafetyClassName;
   status: StatusName;
+  /** A sentence that explains a verified status. */
   reason: string;
+  /** A few words for tables and banners: "Current", or the most important cause. */
+  headline: string;
   blocking: boolean;
   findings: FindingView[];
   testCases: TestCaseView[];
@@ -151,9 +157,18 @@ export interface LedgerCounts {
   blockingFindings: number;
 }
 
+export interface RepositoryView {
+  repo: string;
+  commits: number;
+  testRuns: number;
+  lastCommitAt: number | null;
+}
+
 export interface IngestionView {
   /** False while the app database is still being prepared after installation or upgrade. */
   schemaReady: boolean;
+  /** Repositories that sent data, with what is stored for each. */
+  repositories: RepositoryView[];
   webTriggerUrl: string;
   token: { hint: string; createdAt: number; createdBy: string } | null;
   lastAccepted: IngestOutcomeView | null;
@@ -183,7 +198,7 @@ export interface DemoView {
   keyRiskControl: string | null;
   keyRequirement: string | null;
   counts: { verified: number; stale: number; unverified: number; blocking: number } | null;
-  lastAction: { at: number; kind: 'loaded' | 'code-change' | 'test-rerun' | 'reset'; detail: string } | null;
+  lastAction: { at: number; kind: 'loaded' | 'code-change' | 'test-rerun' | 'reset'; title: string; detail: string } | null;
 }
 
 // ---------------------------------------------------------------------------
