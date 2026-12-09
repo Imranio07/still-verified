@@ -20,7 +20,9 @@ The `graph:connector` module `evidence-connector` sends:
 - Right after connecting, the whole ledger is sent in the background. After
   that, every accepted CI event is sent through the `graph-sync` queue.
 - Objects are visible to everyone in the Atlassian workspace
-  (`ATLASSIAN_WORKSPACE`), the same audience as the site's Jira.
+  (`ATLASSIAN_WORKSPACE`), including people who cannot browse the Jira project.
+  CI data has no per-project access list to copy. Connect the connector only
+  where commit subjects and file paths may be seen by the whole workspace.
 - The ledger has no URLs of the source system, so each commit and build links
   to a Jira search for all the work items it concerns. It never links to a
   single work item: a run verifies several, and a `/browse/` link made Query
