@@ -593,7 +593,9 @@ const IngestionTab = () => {
 
         {data.lastAccepted === null && data.lastRejected === null && (
           <Text color="color.text.subtle">
-            No event has been received yet. Create a token and send the test event below.
+            {data.token === null
+              ? 'No CI event has been received yet. Create a token, then send the test event below.'
+              : 'No CI event has been received yet. Send the test event below.'}
           </Text>
         )}
         {data.lastRejected !== null && rejectedIsLatest && (

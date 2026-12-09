@@ -8,6 +8,7 @@ import { countTargetsByProject, getItemsByKeys, getTargetsByProject, getTargetsF
 import { getChangeSummaries, loadChanges } from '../storage/ledger';
 import { evaluateTargets, isTarget } from './recompute';
 import type { EvaluatedTarget } from './recompute';
+import { visibleOnly } from './access';
 
 /**
  * Read models for the screens. They run the engine on the current ledger, so a
@@ -104,11 +105,15 @@ export const buildPanelView = async (issueKey: string, settings: AppSettings, ca
 };
 
 export const buildReadinessView = async (projectKey: string, settings: AppSettings): Promise<ReadinessView> => {
-  const [targets, totalItems, openChangeFindings] = await Promise.all([
+  const [allTargets, totalItems, openChangeFindings] = await Promise.all([
     getTargetsByProject(projectKey, READINESS_ITEM_LIMIT),
     countTargetsByProject(projectKey),
     getOpenChangeFindings(UNTRACED_LIMIT),
   ]);
+  // Issue security levels can hide single work items inside a project the user can browse.
+  const targets = await visibleOnly(allTargets);
+  const hidden = allTargets.length - targets.length;
+  if (hidden > 0) console.log(`readiness: ${hidden} work items of ${projectKey} hidden from this user`);
   const items = await buildItemViews(await evaluateTargets(targets, settings));
 
   // Untraced commits cannot be assigned to a project, so they are shown for the whole site.
@@ -135,8 +140,8 @@ export const buildReadinessView = async (projectKey: string, settings: AppSettin
     schemaReady: true,
     projectKey,
     items,
-    truncated: totalItems > targets.length,
-    totalItems,
+    truncated: totalItems > allTargets.length,
+    totalItems: totalItems - hidden,
     untracedCommits,
   };
 };

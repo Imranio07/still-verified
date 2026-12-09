@@ -1,9 +1,9 @@
 import api, { route, webTrigger } from '@forge/api';
 import Resolver from '@forge/resolver';
+import { canBrowseProject, canEditIssue, issueAccess } from './services/access';
 import {
   acceptFindings,
   ActionError,
-  canEditIssue,
   requestReverification,
   saveScopeRules,
   withdrawAcceptance,
@@ -363,6 +363,9 @@ const issueKeyOf = (context: ResolverContext): string => {
 resolver.define('getPanel', ({ context }: ResolverRequest) =>
   guarded<PanelView>(async () => {
     const issueKey = issueKeyOf(context);
+    // The app reads its own tables as the app, so it first asks Jira whether this user may see the work item.
+    const access = await issueAccess(issueKey);
+    if (!access.browse) throw new ActionError('forbidden', 'You do not have permission to see this work item.');
     if (!(await isSchemaReady())) {
       await requestMigration('panel');
       return { state: 'not-ready' };
@@ -371,7 +374,7 @@ resolver.define('getPanel', ({ context }: ResolverRequest) =>
     // A work item that existed before the app was installed has produced no
     // event yet. Reading it once here brings it into the projection.
     if (!(await getItemsByKeys([issueKey])).has(issueKey)) await refreshIssue(issueKey, settings, Date.now());
-    return buildPanelView(issueKey, settings, await canEditIssue(issueKey));
+    return buildPanelView(issueKey, settings, access.edit);
   }),
 );
 
@@ -416,6 +419,9 @@ resolver.define('getReadiness', ({ context }: ResolverRequest) =>
   guarded<ReadinessView>(async () => {
     const projectKey = context.extension?.project?.key;
     if (!projectKey) throw new ActionError('invalid', 'This screen must be opened from a project.');
+    if (!(await canBrowseProject(projectKey))) {
+      throw new ActionError('forbidden', 'You do not have permission to see this project.');
+    }
     if (!(await isSchemaReady())) {
       await requestMigration('readiness');
       return { schemaReady: false, projectKey, items: [], truncated: false, totalItems: 0, untracedCommits: [] };

@@ -11,3 +11,4 @@ coverage/
 
 # Built by npm run build
 static/export/index.js
+security-audit-artifacts/

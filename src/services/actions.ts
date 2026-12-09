@@ -35,15 +35,6 @@ const loadTarget = async (issueKey: string) => {
   return item;
 };
 
-/** True when the signed-in user may edit the work item. Decisions are recorded only by such users. */
-export const canEditIssue = async (issueKey: string): Promise<boolean> => {
-  const result = await callJira<{ permissions?: { EDIT_ISSUES?: { havePermission?: boolean } } }>(
-    api.asUser(),
-    route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=EDIT_ISSUES`,
-  );
-  return result.ok && result.data?.permissions?.EDIT_ISSUES?.havePermission === true;
-};
-
 /**
  * Accepts every open finding of the work item with one rationale. The block is
  * lifted, the findings stay visible, and a new cause is not covered.

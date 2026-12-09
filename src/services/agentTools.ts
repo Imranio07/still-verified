@@ -13,7 +13,8 @@ import {
 } from '../storage/items';
 import type { TraceItemRecord } from '../storage/items';
 import { findChangeIdsByShaPrefix, getChangeSummaries, getIssueKeysTaggedOnPaths, getIssueKeysTaggedUnderPrefix, loadChanges } from '../storage/ledger';
-import { ActionError, canEditIssue, requestReverification } from './actions';
+import { canEditIssue, visibleOnly } from './access';
+import { ActionError, requestReverification } from './actions';
 import { callJira } from './jira';
 import { evaluateTargets, findItemsAffectedByChanges, isTarget } from './recompute';
 import { isSchemaReady } from './schema';
@@ -66,21 +67,6 @@ const issueKeyFrom = (payload: ToolPayload): string | null => {
 const canBrowseIssue = async (issueKey: string): Promise<boolean> => {
   const result = await callJira(api.asUser(), route`/rest/api/3/issue/${issueKey}?fields=summary`);
   return result.ok;
-};
-
-const canBrowseProject = async (projectKey: string): Promise<boolean> => {
-  const result = await callJira<{ permissions?: { BROWSE_PROJECTS?: { havePermission?: boolean } } }>(
-    api.asUser(),
-    route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=BROWSE_PROJECTS`,
-  );
-  return result.ok && result.data?.permissions?.BROWSE_PROJECTS?.havePermission === true;
-};
-
-const visibleOnly = async (items: readonly TraceItemRecord[]): Promise<TraceItemRecord[]> => {
-  const projects = [...new Set(items.map((item) => item.projectKey))];
-  const allowed = new Set<string>();
-  for (const projectKey of projects) if (await canBrowseProject(projectKey)) allowed.add(projectKey);
-  return items.filter((item) => allowed.has(item.projectKey));
 };
 
 const describeItem = (view: ItemView) => ({
