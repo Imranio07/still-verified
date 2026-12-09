@@ -42,7 +42,9 @@ import {
 } from './ui';
 import type { Load } from './ui';
 import { GraphEvidence } from './graphEvidence';
-import { rovo } from '@forge/bridge';
+import { events, rovo } from '@forge/bridge';
+import { STATUS_CHANGED_EVENT } from '../shared/statusEvents';
+import type { StatusChanged } from '../shared/statusEvents';
 
 const AGENT = { key: 'verification-impact-analyst', name: 'Verification Impact Analyst' } as const;
 
@@ -217,6 +219,9 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
       setNotice(onDone(result.data));
       closeDialog();
       await reload();
+      // The right column shows the same status and does not know about the action otherwise.
+      const changed: StatusChanged = { issueKey: item.key };
+      void events.emit(STATUS_CHANGED_EVENT, changed).catch(() => undefined);
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       if (inDialog) setDialogError(text);

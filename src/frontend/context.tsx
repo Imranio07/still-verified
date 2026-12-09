@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, { Inline, Lozenge, Stack, Text } from '@forge/react';
+import { events } from '@forge/bridge';
 import type { PanelView } from '../shared/api';
+import { STATUS_CHANGED_EVENT } from '../shared/statusEvents';
 import {
   AffectsTests,
   BlocksReleaseLozenge,
@@ -29,6 +31,16 @@ const App = () => {
 
   useEffect(() => {
     void reload();
+  }, [reload]);
+
+  // Reload when the panel on this page records a decision.
+  useEffect(() => {
+    const subscription = events.on(STATUS_CHANGED_EVENT, async () => {
+      await reload();
+    });
+    return () => {
+      void subscription.then((active) => active.unsubscribe()).catch(() => undefined);
+    };
   }, [reload]);
 
   if (view.status === 'loading') return <LoadingState label="Checking evidence" />;
