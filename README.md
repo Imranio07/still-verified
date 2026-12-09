@@ -141,6 +141,8 @@ The engine in `src/engine` has no Forge imports.
 | `read/write/delete:object:jira` | Teamwork Graph connector |
 | `read:graph:*` (issue, pull request, commit, build, deployment) | Reading development evidence from the Teamwork Graph |
 
+What the app stores and how to remove it: [`PRIVACY.md`](PRIVACY.md).
+
 ## Try it
 
 [`docs/TESTING.md`](docs/TESTING.md) walks through the demo in 10 steps, about 10
