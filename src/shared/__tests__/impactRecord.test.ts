@@ -36,6 +36,7 @@ const stale: ItemView = {
       waiver: null,
       explanation: 'Commit 4f2a9c1 changed code covered by this risk control after its tests passed.',
       testCaseKeys: ['LAB-17', 'LAB-18'],
+      note: null,
       commits: [
         { repo: 'labalert-core', commitSha: SHA, subject: 'Speed up conversion', author: 'Sam Rivera (fictional)', committedAt: AT, paths: ['src/units/glucose.ts'], totalPaths: 1 },
       ],

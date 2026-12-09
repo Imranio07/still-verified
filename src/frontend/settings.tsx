@@ -25,13 +25,14 @@ import ForgeReconciler, {
   TabPanel,
   Tabs,
   Text,
+  Tooltip,
   User,
   xcss,
 } from '@forge/react';
 import { DEMO_STEPS } from '../shared/api';
 import type { CreatedToken, DemoStep, DemoView, IngestionView, IngestOutcomeView } from '../shared/api';
 import { RulesTab } from './rules';
-import { call, Count, ErrorState, IssueLink, loadInto, LoadingState, When } from './ui';
+import { call, Count, ErrorState, formatDateTime, IssueLink, loadInto, LoadingState, relativeTime, When } from './ui';
 import type { Load } from './ui';
 
 /**
@@ -512,11 +513,12 @@ const IngestionTab = () => {
           </Stack>
         ) : (
           <Stack space="space.100" alignInline="start">
+            {/* One sentence in one Text, so "by" sits on the same line as the rest. */}
             <Inline space="space.100" alignBlock="center" shouldWrap>
               <Lozenge appearance="success">Active</Lozenge>
-              <Text>Token ending in {data.token.hint}, created</Text>
-              <When at={data.token.createdAt} />
-              <Text>by</Text>
+              <Tooltip content={formatDateTime(data.token.createdAt)}>
+                <Text>{`Token ending in ${data.token.hint}, created ${relativeTime(data.token.createdAt)} by`}</Text>
+              </Tooltip>
               <User accountId={data.token.createdBy} />
             </Inline>
             <Inline space="space.100" alignBlock="center">

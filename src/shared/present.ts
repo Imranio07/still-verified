@@ -149,7 +149,7 @@ export const groupFindings = (
   }
   const context: GroupContext = { noun: role === 'RC' ? 'risk control' : 'requirement', evaluation };
 
-  return [...groups.values()].map((findings) => {
+  const views = [...groups.values()].map((findings): FindingView => {
     const first = findings[0] as Finding;
     const commits = new Map<string, CommitView>();
     for (const finding of findings) {
@@ -175,10 +175,42 @@ export const groupFindings = (
       waiver: waiver ? { rationale: waiver.rationale, acceptedBy: waiver.acceptedBy, acceptedAt: waiver.acceptedAt } : null,
       explanation: explain(first.ruleId, findings, commitList, testCaseKeys, context),
       testCaseKeys,
+      note: null,
       commits: commitList,
       run: run ? toRunView(run) : null,
     };
   });
+  return foldRiskControlFinding(views, evaluation);
+};
+
+export const NO_OTHER_EVIDENCE = 'No other valid evidence for this risk control.';
+
+/**
+ * "Risk control not verified" (R3) often only restates the cause shown above
+ * it: the tests are stale because of a code or text change already on screen.
+ * In that case it becomes one line on the first such card instead of a card of
+ * its own. Blocking and acceptance of the card then cover both findings, as
+ * accepting and requesting re-verification always act on all of them.
+ */
+const foldRiskControlFinding = (views: FindingView[], evaluation: ItemEvaluation): FindingView[] => {
+  const riskControl = views.find((view) => view.ruleId === 'R3_UNVERIFIED_RISK_CONTROL');
+  if (!riskControl) return views;
+  const notValid = evaluation.testCases.filter((pair) => pair.state !== 'VALID');
+  const causes = views.filter((view) => view.ruleId === 'R1_STALE_VERIFICATION' || view.ruleId === 'R2_REQUIREMENT_DRIFT');
+  const explained = new Set(causes.flatMap((view) => view.testCaseKeys));
+  const onlyStaleAndShown =
+    notValid.length > 0 && notValid.every((pair) => pair.state === 'STALE' && explained.has(pair.testCaseKey));
+  const target = causes[0];
+  if (!onlyStaleAndShown || !target) return views;
+
+  const merged: FindingView = {
+    ...target,
+    note: NO_OTHER_EVIDENCE,
+    severity: target.severity === 'blocker' || riskControl.severity === 'blocker' ? 'blocker' : 'warning',
+    blocking: target.blocking || riskControl.blocking,
+    waiver: target.waiver !== null && riskControl.waiver !== null ? target.waiver : null,
+  };
+  return views.filter((view) => view !== riskControl).map((view) => (view === target ? merged : view));
 };
 
 /** A few words for tables and banners, for example "Code changed after test: commit bb55463". */

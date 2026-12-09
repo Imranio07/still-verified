@@ -74,6 +74,7 @@ const Findings = ({ item }: { item: ItemView }) => (
         </Inline>
         <Text>{finding.explanation}</Text>
         <AffectsTests keys={finding.testCaseKeys} />
+        {finding.note !== null && <Text>{finding.note}</Text>}
         {finding.commits.slice(0, COMMIT_LIMIT).map((commit) => (
           <CommitCard key={commit.commitSha} commit={commit} />
         ))}
@@ -338,6 +339,7 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
                       </Text>
                       <Text size="small">{finding.explanation}</Text>
                       <AffectsTests keys={finding.testCaseKeys} />
+                      {finding.note !== null && <Text size="small">{finding.note}</Text>}
                     </Stack>
                   ))}
                 </Stack>

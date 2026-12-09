@@ -69,6 +69,7 @@ const App = () => {
           <Text weight="bold">{main.ruleName}</Text>
           <Text>{main.explanation}</Text>
           <AffectsTests keys={main.testCaseKeys} />
+          {main.note !== null && <Text>{main.note}</Text>}
           {latestCommit !== undefined && <CommitCard commit={latestCommit} maxPaths={2} />}
           {open.length > 1 && (
             <Text size="small" color="color.text.subtle">

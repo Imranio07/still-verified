@@ -53,6 +53,8 @@ export interface FindingView {
   explanation: string;
   /** Test cases the cause affects. Empty when the sentence already names them. */
   testCaseKeys: string[];
+  /** An extra line, for example when this cause also leaves a risk control without valid evidence. */
+  note: string | null;
   commits: CommitView[];
   run: RunView | null;
 }

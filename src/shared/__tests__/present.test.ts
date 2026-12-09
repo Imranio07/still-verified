@@ -53,8 +53,9 @@ describe('grouping findings by cause', () => {
     expect(evaluation.findings.filter((f) => f.ruleId === 'R1_STALE_VERIFICATION')).toHaveLength(2);
 
     const groups = groupFindings(evaluation, 'RC', [], subjects);
-    expect(groups.map((g) => g.ruleId)).toEqual(['R1_STALE_VERIFICATION', 'R3_UNVERIFIED_RISK_CONTROL']);
-    const [codeChange, notVerified] = groups as [FindingView, FindingView];
+    // R3 only restates the stale tests shown on the first card, so it becomes a line there.
+    expect(groups.map((g) => g.ruleId)).toEqual(['R1_STALE_VERIFICATION']);
+    const [codeChange] = groups as [FindingView];
     expect(codeChange.explanation).toBe(`Commit ${sha('speed').slice(0, 7)} changed code covered by this risk control after its tests passed.`);
     expect(codeChange.testCaseKeys).toEqual(['TC-88', 'TC-89']);
     expect(codeChange.commits).toHaveLength(1);
@@ -62,8 +63,23 @@ describe('grouping findings by cause', () => {
     expect(codeChange.blocking).toBe(true);
     // File names stay on the commit card, not in the sentence.
     expect(codeChange.explanation).not.toContain('src/');
-    expect(notVerified.explanation).toBe('No valid test evidence: TC-88 and TC-89 are stale.');
-    expect(notVerified.testCaseKeys).toEqual([]);
+    expect(codeChange.note).toBe('No other valid evidence for this risk control.');
+  });
+
+  it('keeps "risk control not verified" as its own card when it has another reason', () => {
+    // TC-89 has no run at all: that is not explained by the code change.
+    const runs = [run('rc-88', { tc: 'TC-88', target: 'RC-2', commit: 'fix', at: at(10) })];
+    const groups = groupFindings(evaluate('RC-2', 'RC', [fix, speed], { runs }), 'RC', [], subjects);
+    expect(groups.map((g) => g.ruleId)).toEqual(['R1_STALE_VERIFICATION', 'R3_UNVERIFIED_RISK_CONTROL']);
+    expect(groups[1]?.explanation).toBe('No valid test evidence: TC-88 is stale; TC-89 has no recorded run.');
+    expect(groups[0]?.note).toBeNull();
+  });
+
+  it('blocks and accepts the folded card together with the risk control finding', () => {
+    // Class B: a stale test only warns, an unverified risk control blocks.
+    const groups = groupFindings(evaluate('RC-2', 'RC', [fix, speed], { safetyClass: 'B' }), 'RC', [], subjects);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({ ruleId: 'R1_STALE_VERIFICATION', severity: 'blocker', blocking: true });
   });
 
   it('keeps different commits as different causes only when the commit sets differ', () => {
