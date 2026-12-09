@@ -3,7 +3,7 @@ import { isMappedIssueType } from '../domain/settings';
 import type { AppSettings } from '../domain/settings';
 import { normalizePath } from '../engine/scope';
 import type { ScopeRule } from '../engine/types';
-import { insertReverifyRequest, insertWaivers, revokeWaivers } from '../storage/findings';
+import { getReverifyRequests, insertReverifyRequest, insertWaivers, revokeWaivers } from '../storage/findings';
 import { getItemsByKeys, replaceScopeRules } from '../storage/items';
 import { callJira, jiraErrorText, textToAdf } from './jira';
 import { evaluateTargets, isTarget, recomputeItems } from './recompute';
@@ -137,13 +137,35 @@ interface CreateMetaIssueType {
  * It is created as the signed-in user, so Jira applies that user's permissions
  * and shows them as the reporter.
  */
+/**
+ * The newest re-verification work item of this work item that is still open,
+ * if any. "Open" means its status is not in the done category; a request whose
+ * work item was deleted or cannot be seen does not count.
+ */
+const findOpenRequest = async (issueKey: string): Promise<string | null> => {
+  for (const request of await getReverifyRequests(issueKey, 5)) {
+    const result = await callJira<{ fields?: { status?: { statusCategory?: { key?: string } } } }>(
+      api.asUser(),
+      route`/rest/api/3/issue/${request.issueKey}?fields=status`,
+    );
+    if (result.ok && result.data?.fields?.status?.statusCategory?.key !== 'done') return request.issueKey;
+  }
+  return null;
+};
+
 export const requestReverification = async (
   issueKey: string,
   accountId: string,
   settings: AppSettings,
   now: number,
-): Promise<{ issueKey: string }> => {
+): Promise<{ issueKey: string; existing: boolean }> => {
   const item = await loadTarget(issueKey);
+  // One open request per work item: a second one would only split the work.
+  const open = await findOpenRequest(issueKey);
+  if (open !== null) {
+    console.log(`action: re-verification of ${issueKey} already open in ${open}`);
+    return { issueKey: open, existing: true };
+  }
   const [evaluated] = await evaluateTargets([item], settings);
   if (!evaluated) throw new ActionError('invalid', `${issueKey} could not be evaluated.`);
   const client = api.asUser();
@@ -207,5 +229,5 @@ export const requestReverification = async (
 
   await insertReverifyRequest({ targetKey: issueKey, issueKey: requestKey, requestedBy: accountId, requestedAt: now });
   console.log(`action: re-verification ${requestKey} requested for ${issueKey}`);
-  return { issueKey: requestKey };
+  return { issueKey: requestKey, existing: false };
 };

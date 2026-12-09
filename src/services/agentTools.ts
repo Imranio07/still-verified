@@ -324,10 +324,18 @@ export const requestReverificationTool = async (payload: ToolPayload, accountId:
   const item = (await getItemsByKeys([issueKey])).get(issueKey);
   if (!item || !isTarget(item)) return fail(`${issueKey} is not a requirement or risk control tracked by Still Verified?.`);
   if (item.status === 'VERIFIED') return { issueKey, created: null, message: `${issueKey} is verified; no re-verification is needed.` };
-  const created = await requestReverification(issueKey, accountId, await loadSettings(), Date.now());
+  const request = await requestReverification(issueKey, accountId, await loadSettings(), Date.now());
+  if (request.existing) {
+    return {
+      issueKey,
+      created: null,
+      existing: request.issueKey,
+      message: `${request.issueKey} already asks to run the tests of ${issueKey} again and is still open. No new work item was created.`,
+    };
+  }
   return {
     issueKey,
-    created: created.issueKey,
-    message: `Created ${created.issueKey} to run the tests of ${issueKey} again. The status updates by itself when the results arrive.`,
+    created: request.issueKey,
+    message: `Created ${request.issueKey} to run the tests of ${issueKey} again. The status updates by itself when the results arrive.`,
   };
 };

@@ -233,6 +233,21 @@ export const getLatestReverifyRequests = async (targetKeys: readonly string[]): 
   return latest;
 };
 
+/** Re-verification requests of one work item, newest first. */
+export const getReverifyRequests = async (targetKey: string, limit: number): Promise<ReverifyRequest[]> => {
+  const rows = await query<{ target_key: string; issue_key: string; requested_by: string; requested_at: string | number }>(
+    `SELECT target_key, issue_key, requested_by, requested_at FROM reverify_requests
+      WHERE target_key = ? ORDER BY requested_at DESC ${limitClause(limit)}`,
+    [targetKey],
+  );
+  return rows.map((row) => ({
+    targetKey: row.target_key,
+    issueKey: row.issue_key,
+    requestedBy: row.requested_by,
+    requestedAt: toNumber(row.requested_at),
+  }));
+};
+
 /** Removes findings and waivers of the commits of one repository (rule R5). */
 export const purgeChangeRecords = async (repo: string): Promise<void> => {
   const prefix = `${repo.replace(/[\\%_]/g, '\\$&')}@%`;

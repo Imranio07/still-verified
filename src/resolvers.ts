@@ -9,7 +9,7 @@ import {
   withdrawAcceptance,
 } from './services/actions';
 import { continueDemoLoad, getDemoView, resetDemo, simulateCodeChange, simulateTestRerun } from './services/demo';
-import { loadIngestStatus } from './services/ingestStatus';
+import { dismissRejected, loadIngestStatus, outcomeRepo } from './services/ingestStatus';
 import { callJira, isConsentError } from './services/jira';
 import { getResyncStatus, requestResync } from './services/resync';
 import { isSchemaReady, requestMigration } from './services/schema';
@@ -133,12 +133,16 @@ resolver.define('getIngestion', () =>
         blockingFindings: findings.blocking,
       };
     }
+    // An accepted event of a repository whose data was removed describes data that no longer exists.
+    const accepted = status.lastAccepted;
+    const acceptedRepo = accepted ? outcomeRepo(accepted) : null;
+    const showAccepted = accepted !== null && (acceptedRepo === null || repositories.some((entry) => entry.repo === acceptedRepo));
     return {
       schemaReady,
       repositories,
       webTriggerUrl,
       token,
-      lastAccepted: status.lastAccepted,
+      lastAccepted: showAccepted ? accepted : null,
       lastRejected: status.lastRejected,
       counts,
     };
@@ -158,6 +162,13 @@ resolver.define('revokeIngestToken', () =>
     await revokeToken();
     console.log('resolver: ingestion token revoked');
     return { revoked: true };
+  }),
+);
+
+resolver.define('dismissRejected', () =>
+  adminOnly<{ dismissed: true }>(async () => {
+    await dismissRejected();
+    return { dismissed: true };
   }),
 );
 

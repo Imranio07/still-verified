@@ -327,3 +327,22 @@ export const parseIngestRequest = (request: WebTriggerRequest, now: number): Par
     throw error;
   }
 };
+
+/**
+ * The repository a request names, if it names a valid one, even when the rest
+ * of the request is invalid. Used only to label rejected requests in the
+ * ingestion status.
+ */
+export const repoHint = (request: WebTriggerRequest): string | null => {
+  const fromQuery = first(request.queryParameters?.repo);
+  let candidate: unknown = fromQuery;
+  if (candidate === undefined && typeof request.body === 'string' && request.body.length <= LIMITS.bodyChars) {
+    try {
+      const body: unknown = JSON.parse(request.body);
+      if (isRecord(body)) candidate = body.repo;
+    } catch {
+      candidate = undefined;
+    }
+  }
+  return typeof candidate === 'string' && REPO_PATTERN.test(candidate.trim()) ? candidate.trim() : null;
+};

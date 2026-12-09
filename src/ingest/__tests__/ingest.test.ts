@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIMITS, parseIngestRequest, readToken } from '../events';
+import { LIMITS, parseIngestRequest, readToken, repoHint } from '../events';
 import type { ParseResult, WebTriggerRequest } from '../events';
 import { parseJUnit, resultsByIssueKey } from '../junit';
 import { extractIssueKeys, isIssueKey } from '../keys';
@@ -338,5 +338,19 @@ describe('request envelope', () => {
     expect(readToken({ headers: { Authorization: ['Bearer a b'] } })).toBeNull();
     expect(readToken({ headers: {}, queryParameters: { token: ['svt_abc'] } })).toBeNull();
     expect(readToken({})).toBeNull();
+  });
+});
+
+describe('repository of a rejected request', () => {
+  it('is read from the body or the query string when it is valid', () => {
+    expect(repoHint(json({ type: 'code-change', repo: 'labalert-core', commits: 'broken' }))).toBe('labalert-core');
+    expect(repoHint({ method: 'POST', queryParameters: { repo: ['labalert-core'] }, body: '<x/>' })).toBe('labalert-core');
+  });
+
+  it('is null when missing, malformed or not JSON', () => {
+    expect(repoHint(json({ type: 'code-change' }))).toBeNull();
+    expect(repoHint(json({ repo: 'bad repo!' }))).toBeNull();
+    expect(repoHint({ method: 'POST', body: '{nope' })).toBeNull();
+    expect(repoHint({})).toBeNull();
   });
 });

@@ -214,16 +214,24 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
   };
 
   const requestReverification = () =>
-    run<{ issueKey: string }>(
+    run<{ issueKey: string; existing: boolean }>(
       'reverify',
       'requestReverification',
       undefined,
-      (data) => ({
-        appearance: 'success',
-        title: 'Re-verification requested',
-        text: 'The status here updates by itself when the new test results arrive.',
-        issueKey: data.issueKey,
-      }),
+      (data) =>
+        data.existing
+          ? {
+              appearance: 'success',
+              title: 'Re-verification is already requested',
+              text: 'This open work item already asks for the tests to run again, so no new one was created:',
+              issueKey: data.issueKey,
+            }
+          : {
+              appearance: 'success',
+              title: 'Re-verification requested',
+              text: 'The status here updates by itself when the new test results arrive.',
+              issueKey: data.issueKey,
+            },
       false,
     );
 

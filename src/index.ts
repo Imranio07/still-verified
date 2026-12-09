@@ -1,6 +1,6 @@
 import { isMappedIssueType, ITEM_KINDS } from './domain/settings';
 import type { AppSettings } from './domain/settings';
-import { parseIngestRequest, readToken } from './ingest/events';
+import { parseIngestRequest, readToken, repoHint } from './ingest/events';
 import type { RejectReason, WebTriggerRequest } from './ingest/events';
 import { describeSummary, ingestEvent, summaryStats } from './services/ingest';
 import { recordAccepted, recordRejected } from './services/ingestStatus';
@@ -64,13 +64,18 @@ export const ingest = async (request: WebTriggerRequest): Promise<{ outputKey: I
     const parsed = parseIngestRequest(request, now);
     if (!parsed.ok) {
       console.warn(`ingest: rejected (${parsed.reason}): ${parsed.message}`);
-      await recordRejected({ at: now, type: parsed.reason, detail: parsed.message });
+      await recordRejected({ at: now, type: parsed.reason, detail: parsed.message, repo: repoHint(request) });
       return { outputKey: REJECT_OUTPUT[parsed.reason] };
     }
 
     if (!(await isSchemaReady())) {
       await requestMigration('ingest');
-      await recordRejected({ at: now, type: 'not-ready', detail: 'The app database is still being prepared. Send the event again in a minute.' });
+      await recordRejected({
+        at: now,
+        type: 'not-ready',
+        detail: 'The app database is still being prepared. Send the event again in a minute.',
+        repo: parsed.event.repo,
+      });
       return { outputKey: 'not-ready' };
     }
 

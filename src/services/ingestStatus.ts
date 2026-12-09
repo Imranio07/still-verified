@@ -24,8 +24,8 @@ export interface IngestOutcome {
   detail: string;
   /** Numbers of an accepted event, so the settings page can show them as counters. */
   stats?: IngestStats;
-  /** Repository of an accepted event. */
-  repo?: string;
+  /** Repository the event named; null when it named none. Missing on outcomes recorded before 9 Dec 2026. */
+  repo?: string | null;
 }
 
 export interface IngestStatus {
@@ -57,9 +57,22 @@ export const recordAccepted = (outcome: IngestOutcome): Promise<void> => record(
 
 export const recordRejected = (outcome: IngestOutcome): Promise<void> => record('lastRejected', outcome);
 
-/** Forgets the last accepted event when it came from a repository whose data was removed. */
-export const clearAcceptedFor = async (repo: string): Promise<void> => {
+/** The repository of an outcome. Outcomes recorded before repositories were stored name it in the text. */
+export const outcomeRepo = (outcome: IngestOutcome): string | null =>
+  outcome.repo ?? / from ([A-Za-z0-9][A-Za-z0-9._/-]*?)[,.]/.exec(outcome.detail)?.[1] ?? null;
+
+/** Forgets outcomes of a repository whose data was removed: they describe data that no longer exists. */
+export const clearOutcomesFor = async (repo: string): Promise<void> => {
   const current = await loadIngestStatus();
-  if (current.lastAccepted?.repo !== repo) return;
-  await kvs.set(STATUS_KEY, { ...current, lastAccepted: null });
+  const next: IngestStatus = {
+    lastAccepted: current.lastAccepted && outcomeRepo(current.lastAccepted) === repo ? null : current.lastAccepted,
+    lastRejected: current.lastRejected && outcomeRepo(current.lastRejected) === repo ? null : current.lastRejected,
+  };
+  await kvs.set(STATUS_KEY, next);
+};
+
+/** An administrator has dealt with the last rejected request. */
+export const dismissRejected = async (): Promise<void> => {
+  const current = await loadIngestStatus();
+  await kvs.set(STATUS_KEY, { ...current, lastRejected: null });
 };

@@ -459,6 +459,13 @@ const IngestionTab = () => {
       await reload();
     });
 
+  const dismiss = () =>
+    run(async () => {
+      const result = await call<{ dismissed: true }>('dismissRejected');
+      if (!result.ok) throw new Error(result.message);
+      await reload();
+    });
+
   const removeRepository = (repo: string) =>
     run(async () => {
       setNotice(null);
@@ -599,6 +606,9 @@ const IngestionTab = () => {
                   Fix the request and send it again. Sending an event twice is safe.
                 </Text>
               </Inline>
+              <Button appearance="subtle" spacing="compact" isDisabled={busy} onClick={() => void dismiss()}>
+                Dismiss
+              </Button>
             </Stack>
           </SectionMessage>
         )}
@@ -609,6 +619,9 @@ const IngestionTab = () => {
               <Text weight="medium">Last rejected</Text>
               <Lozenge appearance="moved">{EVENT_NAMES[data.lastRejected.type] ?? data.lastRejected.type}</Lozenge>
               <When at={data.lastRejected.at} />
+              <Button appearance="subtle" spacing="compact" isDisabled={busy} onClick={() => void dismiss()}>
+                Dismiss
+              </Button>
             </Inline>
             <Text size="small">{data.lastRejected.detail}</Text>
           </Stack>

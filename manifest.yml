@@ -256,7 +256,7 @@ modules:
       resolver:
         function: resolver-fn
       render: native
-      label: Still Verified?
+      label: Verification status
       title: Still Verified?
       dynamicProperties:
         function: context-status-fn
