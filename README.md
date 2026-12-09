@@ -87,21 +87,7 @@ Details and known limits: [`docs/ENGINE.md`](docs/ENGINE.md).
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  CI["CI pipeline<br/>commits, JUnit XML"] -->|token| WT["Web trigger<br/>static responses"]
-  JE["Jira events<br/>work items, links"] --> SYNC["Projection<br/>and text fingerprint"]
-  WT --> LEDGER[("Forge SQL ledger")]
-  SYNC --> LEDGER
-  LEDGER --> ENGINE["Rule engine<br/>pure functions"]
-  ENGINE --> FINDINGS[("Findings<br/>waivers, requests")]
-  FINDINGS --> UI["Panel, right column,<br/>Release readiness, settings"]
-  FINDINGS --> VAL["Workflow validator"]
-  FINDINGS --> AGENT["Rovo agent and<br/>MCP tools"]
-  LEDGER -->|queue| CONN["Teamwork Graph<br/>connector"]
-  TWG[("Teamwork Graph")] -->|"read as user"| UI
-  CONN --> TWG
-```
+![Architecture: CI and Jira feed a Forge SQL ledger; a deterministic rule engine produces findings shown in Jira, the release check, the Rovo agent and MCP tools; a connector writes to the Teamwork Graph and the panel reads from it as the user](docs/architecture.png)
 
 | Part | Forge feature |
 | --- | --- |

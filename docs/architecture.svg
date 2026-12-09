@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#44546F"/>
+    </marker>
+    <style>
+      .card { fill: #FFFFFF; stroke: #B3B9C4; stroke-width: 1.5; }
+      .ai { fill: #F3F0FF; stroke: #B8ACF6; }
+      .title { font-size: 20px; font-weight: 650; fill: #172B4D; }
+      .body { font-size: 15px; fill: #44546F; }
+      .label { font-size: 14px; fill: #44546F; font-style: italic; }
+      .group { font-size: 15px; font-weight: 700; letter-spacing: 0.06em; fill: #626F86; }
+      .flow { stroke: #44546F; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1600" height="900" fill="#FFFFFF"/>
+
+  <text x="40" y="58" font-size="30" font-weight="700" fill="#172B4D">Still Verified? architecture</text>
+  <text x="40" y="90" font-size="17" fill="#44546F">Runs on Atlassian: no remote servers and no outbound requests. A deterministic rule engine decides every status.</text>
+
+  <!-- Column headings -->
+  <text x="40" y="140" class="group">INPUTS</text>
+  <text x="440" y="140" class="group">FORGE APP</text>
+  <text x="1120" y="140" class="group">WHERE PEOPLE SEE IT</text>
+
+  <!-- Inputs -->
+  <rect x="40" y="160" width="320" height="130" rx="8" class="card"/>
+  <text x="60" y="192" class="title">CI pipeline</text>
+  <text x="60" y="220" class="body">Bitbucket Pipelines or GitHub Actions</text>
+  <text x="60" y="244" class="body">Commits with their changed files</text>
+  <text x="60" y="268" class="body">Test results as JSON or JUnit XML</text>
+
+  <rect x="40" y="310" width="320" height="110" rx="8" class="card"/>
+  <text x="60" y="342" class="title">Jira</text>
+  <text x="60" y="370" class="body">Changes to work items, links and text</text>
+  <text x="60" y="394" class="body">Calls the release check on transitions</text>
+
+  <rect x="40" y="440" width="320" height="110" rx="8" class="card" stroke-dasharray="6 4"/>
+  <text x="60" y="472" class="title">Demo mode</text>
+  <text x="60" y="500" class="body">LabAlert, a fictional product, sent</text>
+  <text x="60" y="524" class="body">through the same ingestion and engine</text>
+
+  <!-- Forge app container -->
+  <rect x="440" y="155" width="620" height="510" rx="12" fill="#E9F2FF" stroke="#85B8FF" stroke-width="1.5"/>
+
+  <rect x="465" y="175" width="225" height="110" rx="8" class="card"/>
+  <text x="482" y="205" class="title">Ingestion</text>
+  <text x="482" y="231" class="body">Web trigger, token first</text>
+  <text x="482" y="254" class="body">Validated, size-limited</text>
+
+  <rect x="465" y="305" width="225" height="110" rx="8" class="card"/>
+  <text x="482" y="335" class="title">Projection</text>
+  <text x="482" y="361" class="body">Work items and links</text>
+  <text x="482" y="384" class="body">SHA-256 text fingerprint</text>
+
+  <rect x="465" y="445" width="225" height="110" rx="8" class="card"/>
+  <text x="482" y="475" class="title">Graph connector</text>
+  <text x="482" y="501" class="body">Repositories, commits,</text>
+  <text x="482" y="524" class="body">verification runs</text>
+
+  <rect x="750" y="175" width="285" height="240" rx="8" class="card"/>
+  <text x="770" y="207" class="title">Evidence ledger</text>
+  <text x="770" y="233" class="body">Forge SQL</text>
+  <text x="770" y="267" class="body">Requirements, risk controls,</text>
+  <text x="770" y="291" class="body">test cases and their links</text>
+  <text x="770" y="325" class="body">Commits and changed files</text>
+  <text x="770" y="359" class="body">Test runs and their results</text>
+  <text x="770" y="393" class="body">Acceptances and requests</text>
+
+  <rect x="750" y="445" width="285" height="90" rx="8" class="card"/>
+  <text x="770" y="477" class="title">Rule engine</text>
+  <text x="770" y="503" class="body">R1 to R6, pure TypeScript, unit-tested</text>
+
+  <rect x="750" y="560" width="285" height="85" rx="8" class="card"/>
+  <text x="770" y="592" class="title">Findings</text>
+  <text x="770" y="618" class="body">Status, blockers, causes</text>
+
+  <!-- Where people see it -->
+  <rect x="1120" y="160" width="420" height="80" rx="8" class="card"/>
+  <text x="1140" y="192" class="title">Work item panel and right column</text>
+  <text x="1140" y="220" class="body">Status, cause, re-verify, accept with rationale</text>
+
+  <rect x="1120" y="258" width="420" height="80" rx="8" class="card"/>
+  <text x="1140" y="290" class="title">Release readiness page</text>
+  <text x="1140" y="318" class="body">Blockers by commit, change impact record</text>
+
+  <rect x="1120" y="356" width="420" height="80" rx="8" class="card"/>
+  <text x="1140" y="388" class="title">Release check</text>
+  <text x="1140" y="416" class="body">Workflow validator stops the release at Done</text>
+
+  <rect x="1120" y="454" width="420" height="80" rx="8" class="card ai"/>
+  <text x="1140" y="486" class="title">Verification Impact Analyst</text>
+  <text x="1140" y="514" class="body">Rovo agent: explains findings, asks to re-verify</text>
+
+  <rect x="1120" y="552" width="420" height="80" rx="8" class="card ai"/>
+  <text x="1140" y="584" class="title">MCP server</text>
+  <text x="1140" y="612" class="body">Read-only tools for coding agents</text>
+
+  <!-- Teamwork Graph band -->
+  <rect x="440" y="715" width="1100" height="110" rx="12" fill="#DCFFF1" stroke="#7EE2B8" stroke-width="1.5"/>
+  <text x="465" y="751" class="title">Atlassian Teamwork Graph</text>
+  <text x="465" y="779" class="body">The connector writes repositories, commits and verification runs, linked to the work items they concern.</text>
+  <text x="465" y="803" class="body">The panel reads pull requests, commits, builds and deployments from any connected tool, as the viewing user.</text>
+
+  <!-- Flows -->
+  <path d="M360,225 L463,225" class="flow"/>
+  <text x="372" y="214" class="label">token</text>
+  <path d="M360,362 L463,362" class="flow"/>
+  <path d="M690,230 L748,230" class="flow"/>
+  <path d="M690,362 L748,362" class="flow"/>
+  <path d="M750,400 L720,400 L720,500 L692,500" class="flow"/>
+  <path d="M892,415 L892,443" class="flow"/>
+  <path d="M892,535 L892,558" class="flow"/>
+  <path d="M1035,602 L1085,602" stroke="#44546F" stroke-width="2" fill="none"/>
+  <path d="M1085,200 L1085,592" stroke="#44546F" stroke-width="2" fill="none"/>
+  <path d="M1085,200 L1118,200" class="flow"/>
+  <path d="M1085,298 L1118,298" class="flow"/>
+  <path d="M1085,396 L1118,396" class="flow"/>
+  <path d="M1085,494 L1118,494" class="flow"/>
+  <path d="M1085,592 L1118,592" class="flow"/>
+  <path d="M578,555 L578,713" class="flow"/>
+  <text x="590" y="640" class="label">queue</text>
+  <path d="M1540,760 L1568,760 L1568,180 L1542,180" class="flow"/>
+  <text x="1452" y="700" class="label">read as user</text>
+
+  <text x="40" y="868" font-size="15" fill="#626F86">An early-warning layer for developers and QA. Not a validated eQMS. Demo data is fictional and contains no patient data.</text>
+</svg>
