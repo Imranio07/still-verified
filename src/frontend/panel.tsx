@@ -42,6 +42,37 @@ import {
 } from './ui';
 import type { Load } from './ui';
 import { GraphEvidence } from './graphEvidence';
+import { rovo } from '@forge/bridge';
+
+const AGENT = { key: 'verification-impact-analyst', name: 'Verification Impact Analyst' } as const;
+
+/** Whether Rovo is available on this site. False while unknown, so nothing flickers in. */
+const useRovoEnabled = (): boolean => {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    rovo
+      .isEnabled()
+      .then(setEnabled)
+      .catch(() => setEnabled(false));
+  }, []);
+  return enabled;
+};
+
+/** Opens Rovo Chat with the agent and a question about this work item. */
+const AskAgent = ({ issueKey, status }: { issueKey: string; status: ItemView['status'] }) => {
+  const prompt =
+    status === 'VERIFIED'
+      ? `Explain the verification evidence of ${issueKey}.`
+      : `Why is the verification of ${issueKey} ${status === 'STALE' ? 'stale' : 'unverified'}, and what should we run again?`;
+  return (
+    <Button
+      appearance="subtle"
+      onClick={() => void rovo.open({ type: 'forge', agentKey: AGENT.key, agentName: AGENT.name, prompt })}
+    >
+      Ask Verification Impact Analyst
+    </Button>
+  );
+};
 
 /**
  * Work item panel "Still Verified?". Jira shows the panel title, so the
@@ -142,6 +173,7 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
   const [include, setInclude] = useState(toLines(view.scope.rules, 'include'));
   const [exclude, setExclude] = useState(toLines(view.scope.rules, 'exclude'));
 
+  const rovoEnabled = useRovoEnabled();
   const openFindings = item.findings.filter((finding) => finding.waiver === null);
   const accepted = item.findings.filter((finding) => finding.waiver !== null);
   const firstWaiver = accepted[0]?.waiver ?? null;
@@ -292,6 +324,12 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
           <Button isDisabled={busy !== null || openFindings.length === 0} onClick={() => setDialog('accept')}>
             Accept with rationale
           </Button>
+          {rovoEnabled && <AskAgent issueKey={item.key} status={item.status} />}
+        </Inline>
+      )}
+      {(!needsAttention || !view.canAct) && rovoEnabled && (
+        <Inline space="space.100" alignBlock="center">
+          <AskAgent issueKey={item.key} status={item.status} />
         </Inline>
       )}
       {needsAttention && !view.canAct && (

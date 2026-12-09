@@ -6,6 +6,16 @@ import { describeSummary, ingestEvent, summaryStats } from './services/ingest';
 import { recordAccepted, recordRejected } from './services/ingestStatus';
 import { removeIssue, syncIssue } from './services/jiraSync';
 import type { SyncOutcome } from './services/jiraSync';
+import { ActionError } from './services/actions';
+import {
+  analyzeChangeImpact,
+  checkFreshness,
+  getEvidenceChain,
+  listStaleVerifications,
+  requestReverificationTool,
+  whatDoesThisFileImplement,
+} from './services/agentTools';
+import type { ToolPayload, ToolResult } from './services/agentTools';
 import { onConnectionChange, runGraphJob } from './services/graphSync';
 import { checkTransition } from './services/releaseCheck';
 import { runResync } from './services/resync';
@@ -199,5 +209,35 @@ export const graphConnectionChange = async (request: Parameters<typeof onConnect
 export const graphSync = async (event: { body?: Parameters<typeof runGraphJob>[0] }): Promise<void> => {
   if (event.body) await runGraphJob(event.body);
 };
+
+// ---------------------------------------------------------------------------
+// Verification Impact Analyst: agent actions and MCP tools.
+// ---------------------------------------------------------------------------
+
+type ToolContext = { accountId?: string; principal?: { accountId?: string } };
+
+const tool =
+  (name: string, run: (payload: ToolPayload, accountId: string) => Promise<ToolResult>) =>
+  async (payload: ToolPayload, context?: ToolContext): Promise<ToolResult> => {
+    const accountId = String(context?.accountId ?? context?.principal?.accountId ?? '');
+    try {
+      const result = await run(payload ?? {}, accountId);
+      console.log(`tool ${name}: ${'error' in result ? 'answered with an error' : 'answered'}`);
+      return result;
+    } catch (error) {
+      if (error instanceof ActionError) return { error: error.message };
+      console.error(`tool ${name}: failed: ${errorText(error)}`);
+      return { error: 'Still Verified? could not answer right now. Try again in a moment.' };
+    }
+  };
+
+export const toolCheckFreshness = tool('check_freshness', (payload) => checkFreshness(payload));
+export const toolEvidenceChain = tool('get_evidence_chain', (payload) => getEvidenceChain(payload));
+export const toolListStale = tool('list_stale_verifications', (payload) => listStaleVerifications(payload));
+export const toolFileImplements = tool('what_does_this_file_implement', (payload) => whatDoesThisFileImplement(payload));
+export const toolChangeImpact = tool('analyze_change_impact', (payload) => analyzeChangeImpact(payload));
+export const toolRequestReverification = tool('request_reverification', (payload, accountId) =>
+  requestReverificationTool(payload, accountId),
+);
 
 export { handler } from './resolvers';

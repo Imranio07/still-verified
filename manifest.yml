@@ -63,6 +63,126 @@ modules:
         - avi:forge:installed:app
         - avi:forge:upgraded:app
 
+  # Verification Impact Analyst: explains statuses and the impact of changes.
+  rovo:agent:
+    - key: verification-impact-analyst
+      name: Verification Impact Analyst
+      description: Explains why a requirement or risk control is verified, stale or unverified, which commit changed what after which test, and which tests to run again.
+      prompt: resource:agent-prompts;verification-impact-analyst.txt
+      conversationStarters:
+        - Is the verification of this work item still current?
+        - What is stale in this project and what blocks the release?
+        - Which requirements does src/units/glucose.ts implement?
+      actions:
+        - check_freshness
+        - get_evidence_chain
+        - list_stale_verifications
+        - what_does_this_file_implement
+        - analyze_change_impact
+        - request_reverification
+
+  # Read-only tools for coding agents (Claude Code, Cursor and others). An
+  # administrator enables them under Connected apps, Still Verified?, Tools.
+  rovo:mcp:
+    - key: still-verified-mcp
+      name: Still Verified?
+      tools:
+        - check_freshness
+        - get_evidence_chain
+        - list_stale_verifications
+        - what_does_this_file_implement
+
+  action:
+    - key: check_freshness
+      name: Check verification freshness
+      function: tool-check-freshness-fn
+      actionVerb: GET
+      description: >
+        Read-only. Says whether the verification of a requirement or risk control is current
+        (verified, stale or unverified), whether it blocks a release, and why in one sentence.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example LAB-11. Leave empty to use the work item the user is viewing.
+    - key: get_evidence_chain
+      name: Get evidence chain
+      function: tool-evidence-chain-fn
+      actionVerb: GET
+      description: >
+        Read-only. Returns the full verification evidence of a requirement or risk control: findings with the
+        commits and files that caused them, every linked test case with its latest run, the code in scope and
+        any open re-verification request.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example LAB-11. Leave empty to use the work item the user is viewing.
+    - key: list_stale_verifications
+      name: List stale verifications
+      function: tool-list-stale-fn
+      actionVerb: GET
+      description: >
+        Read-only. Lists requirements and risk controls whose verification is stale or missing, those that block a
+        release first, for one project or for every project the user can see.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example LAB. Leave empty for the current project or all projects.
+    - key: what_does_this_file_implement
+      name: What does this file implement
+      function: tool-file-implements-fn
+      actionVerb: GET
+      description: >
+        Read-only. For a source file or directory, lists the requirements and risk controls whose code scope covers
+        it and the test cases to run after changing it. Use before editing code.
+      inputs:
+        path:
+          title: File or directory path
+          type: string
+          required: true
+          description: Path inside the repository, for example src/units/glucose.ts. End a directory with a slash.
+        repo:
+          title: Repository
+          type: string
+          required: false
+          description: Repository name as reported by CI, for example labalert-core. Leave empty for any repository.
+    - key: analyze_change_impact
+      name: Analyze change impact
+      function: tool-change-impact-fn
+      actionVerb: GET
+      description: >
+        Read-only. For a commit reported by CI, lists the requirements and risk controls it affects, whether it made
+        their verification stale, and which test cases to run again.
+      inputs:
+        commit:
+          title: Commit hash
+          type: string
+          required: true
+          description: The commit hash or at least its first 7 characters.
+        repo:
+          title: Repository
+          type: string
+          required: false
+          description: Repository name, needed only if several repositories have commits with the same prefix.
+    - key: request_reverification
+      name: Request re-verification
+      function: tool-reverify-fn
+      actionVerb: CREATE
+      description: >
+        Creates a Jira work item, linked to a stale or unverified requirement or risk control, asking for its test
+        cases to be run again. Use only when the user asks for it.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The requirement or risk control, for example LAB-11. Leave empty to use the work item the user is viewing.
+
   # Release check: blocks a transition while verification evidence blocks a release.
   jira:workflowValidator:
     - key: release-check
@@ -178,6 +298,18 @@ modules:
     - key: graph-sync-fn
       handler: index.graphSync
       timeoutSeconds: 600
+    - key: tool-check-freshness-fn
+      handler: index.toolCheckFreshness
+    - key: tool-evidence-chain-fn
+      handler: index.toolEvidenceChain
+    - key: tool-list-stale-fn
+      handler: index.toolListStale
+    - key: tool-file-implements-fn
+      handler: index.toolFileImplements
+    - key: tool-change-impact-fn
+      handler: index.toolChangeImpact
+    - key: tool-reverify-fn
+      handler: index.toolRequestReverification
 
 resources:
   - key: settings-ui
@@ -190,6 +322,8 @@ resources:
   # Built by npm run build.
   - key: export-frame
     path: static/export
+  - key: agent-prompts
+    path: prompts
   - key: readiness-ui
     path: src/frontend/readiness.tsx
 
@@ -215,6 +349,14 @@ permissions:
     - read:graph:deployment:external
 
 app:
+  # Required for rovo:mcp from 5 January 2027.
+  rovo:
+    tag: stillver
+    description: Verification freshness for medical device software in Jira
+    keywords:
+      - verification
+      - traceability
+      - IEC 62304
   runtime:
     name: nodejs24.x
     memoryMB: 512

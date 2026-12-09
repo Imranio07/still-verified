@@ -394,3 +394,25 @@ export const getRunRows = async (repo: string, runId: string): Promise<RunRow[]>
   );
   return rows.map((row) => ({ testCaseKey: row.tc_key, targetKey: row.target_key, result: row.result as RunResult }));
 };
+
+/** Work items referenced by commits that touched a path under this directory prefix. */
+export const getIssueKeysTaggedUnderPrefix = async (prefix: string): Promise<string[]> => {
+  const rows = await query<{ issue_key: string }>(
+    `SELECT DISTINCT k.issue_key FROM change_paths p
+       JOIN change_keys k ON k.change_id = p.change_id
+      WHERE p.path LIKE ? ${limitClause(500)}`,
+    [`${escapeLike(prefix)}%`],
+  );
+  return rows.map((row) => row.issue_key);
+};
+
+/** Commits whose hash starts with the given prefix (at least 7 characters). */
+export const findChangeIdsByShaPrefix = async (shaPrefix: string, repo: string | null): Promise<string[]> => {
+  const rows = await query<{ change_id: string }>(
+    repo === null
+      ? `SELECT change_id FROM code_changes WHERE commit_sha LIKE ? ${limitClause(5)}`
+      : `SELECT change_id FROM code_changes WHERE commit_sha LIKE ? AND repo = ? ${limitClause(5)}`,
+    repo === null ? [`${escapeLike(shaPrefix.toLowerCase())}%`] : [`${escapeLike(shaPrefix.toLowerCase())}%`, repo],
+  );
+  return rows.map((row) => row.change_id);
+};

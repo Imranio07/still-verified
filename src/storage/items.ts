@@ -302,3 +302,15 @@ export const getBlockingTargets = async (projectKey: string, limit: number): Pro
   );
   return { keys: rows.map((row) => row.issue_key), total: toNumber(count?.total) };
 };
+
+/** Requirements and risk controls that are not verified, across the given projects. */
+export const getUnverifiedTargets = async (projectKeys: readonly string[], limit: number): Promise<TraceItemRecord[]> => {
+  const rows = await queryIn<TraceItemRow>(
+    projectKeys,
+    (inList) =>
+      `SELECT ${ITEM_COLUMNS} FROM trace_items
+        WHERE project_key IN (${inList}) AND kind IN ('REQ', 'RC') AND status IS NOT NULL AND status <> 'VERIFIED'
+        ORDER BY blocking DESC, issue_key ${limitClause(limit)}`,
+  );
+  return rows.map(toRecord);
+};
