@@ -63,7 +63,39 @@ modules:
         - avi:forge:installed:app
         - avi:forge:upgraded:app
 
+  # Release check: blocks a transition while verification evidence blocks a release.
+  jira:workflowValidator:
+    - key: release-check
+      name: Still Verified? release check
+      description: Blocks a release work item (label sv-release) while requirements or risk controls in its project block a release, and blocks a requirement or risk control that blocks a release itself.
+      function: release-check-fn
+      projectTypes:
+        - company-managed
+        - team-managed
+
+  # Sends commits and verification runs to the Teamwork Graph once an administrator connects it.
+  graph:connector:
+    - key: evidence-connector
+      name: Still Verified?
+      capabilities:
+        replicatesPermissions: false
+        syncFidelity: upsert
+        supportsIncrementalSync: false
+      icons:
+        light: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+        dark: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      objectTypes:
+        - atlassian:repository
+        - atlassian:commit
+        - atlassian:build
+      datasource:
+        onConnectionChange:
+          function: graph-connection-fn
+
   consumer:
+    - key: graph-sync-consumer
+      queue: graph-sync
+      function: graph-sync-fn
     - key: schema-migration-consumer
       queue: schema-migration
       function: migrate-fn
@@ -139,6 +171,13 @@ modules:
       handler: index.handler
     - key: context-status-fn
       handler: index.contextStatus
+    - key: release-check-fn
+      handler: index.validateRelease
+    - key: graph-connection-fn
+      handler: index.graphConnectionChange
+    - key: graph-sync-fn
+      handler: index.graphSync
+      timeoutSeconds: 600
 
 resources:
   - key: settings-ui

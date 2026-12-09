@@ -219,3 +219,10 @@ export const simulatedChange = (keys: KeysByRef, now: number): SimulatedChange =
 };
 
 export const demoDescription = (entry: DemoItem): string => `${entry.description}\n${DEMO_FOOTER}`;
+
+/** The release the demo blocks while evidence is out of date. Marked with the release label. */
+export const DEMO_RELEASE = {
+  summary: 'Release LabAlert 2.1',
+  description:
+    'Release of LabAlert 2.1. Moving this work item to Done is checked by Still Verified?: it is blocked while a requirement or risk control in this project blocks a release.',
+} as const;

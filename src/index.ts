@@ -6,6 +6,8 @@ import { describeSummary, ingestEvent, summaryStats } from './services/ingest';
 import { recordAccepted, recordRejected } from './services/ingestStatus';
 import { removeIssue, syncIssue } from './services/jiraSync';
 import type { SyncOutcome } from './services/jiraSync';
+import { onConnectionChange, runGraphJob } from './services/graphSync';
+import { checkTransition } from './services/releaseCheck';
 import { runResync } from './services/resync';
 import type { ResyncScope } from './services/resync';
 import { isSchemaReady, migrate, requestMigration } from './services/schema';
@@ -185,6 +187,17 @@ export const contextStatus = async (payload: { extension?: { issue?: { key?: str
     console.error(`context-status: failed: ${errorText(error)}`);
     return notEvaluated;
   }
+};
+
+/** Workflow validator: the release check. */
+export const validateRelease = async (args: Parameters<typeof checkTransition>[0]) => checkTransition(args);
+
+/** Teamwork Graph connector lifecycle, called when an administrator connects or disconnects it. */
+export const graphConnectionChange = async (request: Parameters<typeof onConnectionChange>[0]) => onConnectionChange(request);
+
+/** Queue consumer that sends ledger data to the Teamwork Graph. Throws so the queue retries. */
+export const graphSync = async (event: { body?: Parameters<typeof runGraphJob>[0] }): Promise<void> => {
+  if (event.body) await runGraphJob(event.body);
 };
 
 export { handler } from './resolvers';

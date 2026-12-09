@@ -355,3 +355,42 @@ export const getIssueKeysUsingRepository = async (repo: string): Promise<string[
   );
   return [...new Set([...tagged.map((row) => row.issue_key), ...verified.map((row) => row.target_key)])];
 };
+
+export interface RunSummary {
+  repo: string;
+  runId: string;
+  commitSha: string;
+  source: string;
+  executedAt: number;
+}
+
+/** Recorded verification runs, newest first. One entry per CI run, not per test case. */
+export const getRecentRuns = async (limit: number): Promise<RunSummary[]> => {
+  const rows = await query<{ repo: string; run_id: string; commit_sha: string; source: string; executed_at: string | number }>(
+    `SELECT repo, run_id, commit_sha, source, MAX(executed_at) AS executed_at
+       FROM verifications GROUP BY repo, run_id, commit_sha, source
+      ORDER BY executed_at DESC ${limitClause(limit)}`,
+  );
+  return rows.map((row) => ({
+    repo: row.repo,
+    runId: row.run_id,
+    commitSha: row.commit_sha,
+    source: row.source,
+    executedAt: toNumber(row.executed_at),
+  }));
+};
+
+export interface RunRow {
+  testCaseKey: string;
+  targetKey: string;
+  result: RunResult;
+}
+
+/** What one CI run recorded: one row per test case and verified work item. */
+export const getRunRows = async (repo: string, runId: string): Promise<RunRow[]> => {
+  const rows = await query<{ tc_key: string; target_key: string; result: string }>(
+    'SELECT tc_key, target_key, result FROM verifications WHERE repo = ? AND run_id = ?',
+    [repo, runId],
+  );
+  return rows.map((row) => ({ testCaseKey: row.tc_key, targetKey: row.target_key, result: row.result as RunResult }));
+};

@@ -31,6 +31,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { DEMO_STEPS } from '../shared/api';
 import type { CreatedToken, DemoStep, DemoView, IngestionView, IngestOutcomeView } from '../shared/api';
+import { GraphTab } from './graphTab';
 import { RulesTab } from './rules';
 import { call, Count, ErrorState, formatDateTime, IssueLink, loadInto, LoadingState, relativeTime, When } from './ui';
 import type { Load } from './ui';
@@ -53,6 +54,7 @@ const STEP_LABELS: Record<DemoStep, string> = {
   projection: 'Sync',
   history: 'Commits',
   evidence: 'Test runs',
+  release: 'Release check',
 };
 
 const STEP_PROGRESS: Record<DemoStep, string> = {
@@ -62,6 +64,7 @@ const STEP_PROGRESS: Record<DemoStep, string> = {
   projection: 'Reading the new work items',
   history: 'Recording the commit history',
   evidence: 'Recording the test runs',
+  release: 'Adding the release check to the project workflow',
 };
 
 const DemoTab = () => {
@@ -262,8 +265,35 @@ const DemoTab = () => {
             )}
           </Inline>
         </Stack>
+        {data.releaseKey !== null && (
+          <Stack space="space.100" alignInline="start">
+            <Text>
+              3. Try to release. Move the release work item to Done: the workflow stops it while work items block a
+              release, and says which ones.
+            </Text>
+            <Inline space="space.050" alignBlock="center">
+              <Text size="small">Release</Text>
+              <IssueLink issueKey={data.releaseKey} />
+            </Inline>
+            {data.releaseCheck !== null && !data.releaseCheck.connected && (
+              <SectionMessage appearance="information" title="Add the release check by hand">
+                <Stack space="space.075">
+                  <Text>{data.releaseCheck.reason}</Text>
+                  <Text>
+                    In Jira settings, open Work items, Workflows, the workflow of project {data.projectKey ?? 'LabAlert'},
+                    select the transition into Done, add the validator "Still Verified? release check" and update the
+                    workflow.
+                  </Text>
+                </Stack>
+              </SectionMessage>
+            )}
+          </Stack>
+        )}
         <Stack space="space.100" alignInline="start">
-          <Text>3. The team runs the tests again on the new commit, and the evidence is current again.</Text>
+          <Text>
+            {data.releaseKey !== null ? '4.' : '3.'} The team runs the tests again on the new commit, and the evidence is
+            current again. The release can move on.
+          </Text>
           <LoadingButton
             isLoading={busy === 'rerun'}
             isDisabled={busy !== null}
@@ -751,6 +781,7 @@ const App = () => (
         <Tab>Demo</Tab>
         <Tab>CI ingestion</Tab>
         <Tab>Rules</Tab>
+        <Tab>Teamwork Graph</Tab>
       </TabList>
       <TabPanel>
         <Box xcss={tabPanelStyle}>
@@ -765,6 +796,11 @@ const App = () => (
       <TabPanel>
         <Box xcss={tabPanelStyle}>
           <RulesTab />
+        </Box>
+      </TabPanel>
+      <TabPanel>
+        <Box xcss={tabPanelStyle}>
+          <GraphTab />
         </Box>
       </TabPanel>
     </Tabs>

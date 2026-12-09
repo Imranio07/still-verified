@@ -4,6 +4,7 @@ import { insertChanges, insertVerifications, loadChanges } from '../storage/ledg
 import type { VerificationInsert } from '../storage/ledger';
 import { findItemsAffectedByChanges, recomputeChanges, recomputeItems } from './recompute';
 import type { RecomputeSummary } from './recompute';
+import { queueGraphSync } from './graphSync';
 import { loadSettings } from './settingsStore';
 
 /**
@@ -79,6 +80,13 @@ const ingestTestResult = async (event: TestResultEvent, now: number): Promise<In
 };
 
 export const ingestEvent = async (event: IngestEvent, now: number): Promise<IngestSummary> => {
+  const summary = await applyEvent(event, now);
+  // The graph is a copy for Atlassian search and agents; the ledger above is the source of truth.
+  await queueGraphSync(event);
+  return summary;
+};
+
+const applyEvent = async (event: IngestEvent, now: number): Promise<IngestSummary> => {
   if (event.type === 'test-result') return ingestTestResult(event, now);
 
   const settings = await loadSettings();

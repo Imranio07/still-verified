@@ -287,3 +287,18 @@ export const getTrackedProjectKeys = async (): Promise<string[]> => {
 export const setPropertyState = async (issueKey: string, state: string | null): Promise<void> => {
   await execute('UPDATE trace_items SET property_state = ? WHERE issue_key = ?', [state, issueKey]);
 };
+
+/** Requirements and risk controls of a project that block a release, and how many there are. */
+export const getBlockingTargets = async (projectKey: string, limit: number): Promise<{ keys: string[]; total: number }> => {
+  const rows = await query<{ issue_key: string }>(
+    `SELECT issue_key FROM trace_items
+      WHERE project_key = ? AND kind IN ('REQ', 'RC') AND blocking = 1
+      ORDER BY issue_key ${limitClause(limit)}`,
+    [projectKey],
+  );
+  const [count] = await query<{ total: string | number }>(
+    "SELECT COUNT(*) AS total FROM trace_items WHERE project_key = ? AND kind IN ('REQ', 'RC') AND blocking = 1",
+    [projectKey],
+  );
+  return { keys: rows.map((row) => row.issue_key), total: toNumber(count?.total) };
+};

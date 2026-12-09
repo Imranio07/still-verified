@@ -9,7 +9,9 @@ import {
   DEMO_LINKS,
   DEMO_PROJECT_DESCRIPTION,
   DEMO_PROJECT_KEYS,
+  DEMO_FOOTER,
   DEMO_PROJECT_NAME,
+  DEMO_RELEASE,
   DEMO_REPO,
   DEMO_TYPE_DESCRIPTIONS,
   DEMO_TYPE_NAMES,
@@ -26,6 +28,7 @@ import { shortSha } from '../engine/evaluate';
 import { adfToText, computeFingerprint } from '../engine/fingerprint';
 import { parseIngestRequest } from '../ingest/events';
 import { DEMO_STEPS } from '../shared/api';
+import { connectReleaseCheck, RELEASE_LABEL } from './releaseCheck';
 import type { DemoStep, DemoView } from '../shared/api';
 import { purgeDemoRecords } from '../storage/findings';
 import { getItemsByKeys, replaceLinksForTestCase } from '../storage/items';
@@ -64,6 +67,8 @@ interface DemoState {
   lastCommitSha: string;
   runCounter: number;
   lastAction: DemoView['lastAction'];
+  releaseKey?: string;
+  releaseCheck?: DemoView['releaseCheck'];
 }
 
 type Client = ReturnType<typeof api.asUser>;
@@ -132,6 +137,8 @@ export const getDemoView = async (schemaReady: boolean): Promise<DemoView> => {
       usesLabels: false,
       keyRiskControl: null,
       keyRequirement: null,
+      releaseKey: null,
+      releaseCheck: null,
       counts: null,
       lastAction: null,
     };
@@ -150,6 +157,8 @@ export const getDemoView = async (schemaReady: boolean): Promise<DemoView> => {
     usesLabels: state.typeIds === null,
     keyRiskControl: state.keysByRef[KEY_RISK_CONTROL_REF] ?? null,
     keyRequirement: state.keysByRef[KEY_REQUIREMENT_REF] ?? null,
+    releaseKey: state.releaseKey ?? null,
+    releaseCheck: state.releaseCheck ?? null,
     counts,
     lastAction: state.lastAction,
   };
@@ -441,6 +450,38 @@ const stepHistory = async (state: DemoState, now: number): Promise<void> => {
   await ingestPayload(baselineCommitsPayload(state.keysByRef, now), now);
 };
 
+/**
+ * The release work item and the workflow check that guards it. Safe to repeat:
+ * an existing release work item is reused and a connected check is left alone.
+ * A failed connection is recorded, not thrown: the rest of the demo works
+ * without it, and the Demo tab explains how to add the check by hand.
+ */
+const ensureReleaseCheck = async (client: Client, state: DemoState): Promise<void> => {
+  if (!state.releaseKey) {
+    const created = await callJira<{ key?: string }>(client, route`/rest/api/3/issue`, {
+      method: 'POST',
+      body: {
+        fields: {
+          project: { id: state.projectId },
+          issuetype: { id: state.ordinaryTypeId },
+          summary: DEMO_RELEASE.summary,
+          description: textToAdf(`${DEMO_RELEASE.description}\n${DEMO_FOOTER}`),
+          labels: [DEMO_LABEL, RELEASE_LABEL],
+        },
+      },
+    });
+    if (!created.ok || !created.data?.key) {
+      throw new ActionError('invalid', `The demo release work item could not be created. ${jiraErrorText(created)}`);
+    }
+    state.releaseKey = created.data.key;
+  }
+  const outcome = await connectReleaseCheck(client, state.projectId, state.ordinaryTypeId);
+  state.releaseCheck = outcome.connected
+    ? { connected: true, workflowName: outcome.workflowName }
+    : { connected: false, reason: outcome.reason };
+  if (!outcome.connected) console.warn(`demo: release check not connected: ${outcome.reason}`);
+};
+
 const stepEvidence = async (state: DemoState, now: number): Promise<void> => {
   await settleLinks(state, now);
   await ingestPayload(baselineRunPayload(state.keysByRef, now), now);
@@ -466,6 +507,7 @@ export const continueDemoLoad = async (accountId: string, now: number): Promise<
   if (next === 'projection') await stepProjection(state, settings, now);
   if (next === 'history') await stepHistory(state, now);
   if (next === 'evidence') await stepEvidence(state, now);
+  if (next === 'release') await ensureReleaseCheck(client, state);
   if (next) state.completedSteps.push(next);
 
   if (DEMO_STEPS.every((step) => state.completedSteps.includes(step))) {
@@ -558,6 +600,8 @@ export const resetDemo = async (now: number): Promise<DemoView> => {
   await stepHistory(state, now);
   await stepEvidence(state, now);
   await recomputeItems(targetKeys(state), settings, now);
+  // Also adds the release work item and check to a demo loaded before they existed.
+  await ensureReleaseCheck(client, state);
   // Icons are applied here too, so a demo loaded before icons existed gets them.
   if (state.typeIds) await applyDemoIcons(client, state.typeIds);
 

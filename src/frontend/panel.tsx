@@ -41,6 +41,7 @@ import {
   When,
 } from './ui';
 import type { Load } from './ui';
+import { GraphEvidence } from './graphEvidence';
 
 /**
  * Work item panel "Still Verified?". Jira shows the panel title, so the
@@ -305,6 +306,8 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
         </Heading>
         <TestCases item={item} />
       </Stack>
+
+      <GraphEvidence />
 
       <Inline space="space.100" alignBlock="center" shouldWrap>
         <Text size="small" color="color.text.subtle">

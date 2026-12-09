@@ -14,13 +14,19 @@ import { callJira, isConsentError } from './services/jira';
 import { getResyncStatus, requestResync } from './services/resync';
 import { isSchemaReady, requestMigration } from './services/schema';
 import { loadSettings, saveSettings } from './services/settingsStore';
+import { getGraphStatus, requestBackfill } from './services/graphSync';
 import { getRepositories, removeRepositoryData } from './services/repositories';
+import { echoGraph, getQueryKey, readGraphEvidence, saveQueryKey } from './services/twgRead';
+import type { EvidenceRead } from './services/twgRead';
 import { refreshIssue } from './services/sync';
 import { createToken, getTokenInfo, revokeToken } from './services/tokenStore';
 import { buildPanelView, buildReadinessView } from './services/views';
 import type {
   CreatedToken,
   DemoView,
+  GraphDiagnosticsView,
+  GraphEvidenceView,
+  GraphTestView,
   IngestionView,
   PanelView,
   ReadinessView,
@@ -42,8 +48,9 @@ const INGEST_WEBTRIGGER_KEY = 'ingest';
 
 interface ResolverContext {
   accountId?: string;
+  cloudId?: string;
   extension?: {
-    issue?: { key?: string };
+    issue?: { key?: string; id?: string };
     project?: { key?: string };
   };
 }
@@ -267,8 +274,74 @@ resolver.define('saveRules', ({ payload }: ResolverRequest) =>
 );
 
 // ---------------------------------------------------------------------------
+// Teamwork Graph diagnostics (settings)
+// ---------------------------------------------------------------------------
+
+const toEvidenceView = (read: EvidenceRead): GraphEvidenceView => {
+  if (read.state === 'ok') return { state: 'ok', items: read.items, readAt: read.readAt };
+  if (read.state === 'not-configured') return { state: 'not-configured' };
+  return {
+    state: 'error',
+    message: read.retryable
+      ? 'The Teamwork Graph is busy right now. Try again in a minute.'
+      : `The Teamwork Graph refused the request (${read.code}).`,
+  };
+};
+
+const buildGraphDiagnostics = async (): Promise<GraphDiagnosticsView> => {
+  const [schemaReady, status, query] = await Promise.all([isSchemaReady(), getGraphStatus(), getQueryKey()]);
+  return {
+    schemaReady,
+    connector: status,
+    query: { key: query?.key ?? null, source: query?.source ?? null },
+  };
+};
+
+resolver.define('getGraphDiagnostics', () => adminOnly<GraphDiagnosticsView>(buildGraphDiagnostics));
+
+resolver.define('saveGraphQueryKey', ({ payload }: ResolverRequest) =>
+  adminOnly<GraphDiagnosticsView>(async () => {
+    if (!(await saveQueryKey(payload?.key))) {
+      throw new ActionError('invalid', 'A query key looks like 8-4-4-4-12 hexadecimal characters, as TWG Labs shows it.');
+    }
+    return buildGraphDiagnostics();
+  }),
+);
+
+resolver.define('resendToGraph', () =>
+  adminOnly<{ queued: boolean }>(async () => {
+    await requireSchema();
+    const queued = await requestBackfill();
+    if (!queued) throw new ActionError('invalid', 'Connect the Still Verified? connector in Atlassian Administration first.');
+    return { queued };
+  }),
+);
+
+resolver.define('testGraphRead', ({ payload, context }: ResolverRequest) =>
+  adminOnly<GraphTestView>(async () => {
+    const issueKey = String(payload?.issueKey ?? '').trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,8}$/.test(issueKey)) {
+      throw new ActionError('invalid', 'Enter a work item key such as LAB-11.');
+    }
+    const issue = await callJira<{ id?: string }>(api.asUser(), route`/rest/api/3/issue/${issueKey}?fields=summary`);
+    if (!issue.ok || !issue.data?.id) throw new ActionError('invalid', `You cannot see ${issueKey}, or it does not exist.`);
+    const echo = await echoGraph();
+    const read = await readGraphEvidence(String(context.cloudId ?? ''), issue.data.id, accountIdOf(context), { fresh: true });
+    return { echo, issueKey, read: toEvidenceView(read) };
+  }),
+);
+
+// ---------------------------------------------------------------------------
 // Work item panel
 // ---------------------------------------------------------------------------
+
+resolver.define('getGraphEvidence', ({ context }: ResolverRequest) =>
+  guarded<GraphEvidenceView>(async () => {
+    const issueId = context.extension?.issue?.id;
+    if (!issueId || !context.cloudId) throw new ActionError('invalid', 'This screen must be opened from a work item.');
+    return toEvidenceView(await readGraphEvidence(context.cloudId, issueId, accountIdOf(context)));
+  }),
+);
 
 const issueKeyOf = (context: ResolverContext): string => {
   const key = context.extension?.issue?.key;

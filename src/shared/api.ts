@@ -184,7 +184,7 @@ export interface CreatedToken {
   hint: string;
 }
 
-export const DEMO_STEPS = ['prepare', 'items', 'links', 'projection', 'history', 'evidence'] as const;
+export const DEMO_STEPS = ['prepare', 'items', 'links', 'projection', 'history', 'evidence', 'release'] as const;
 export type DemoStep = (typeof DEMO_STEPS)[number];
 
 export interface DemoView {
@@ -199,6 +199,10 @@ export interface DemoView {
   /** Work items the demo story is about. */
   keyRiskControl: string | null;
   keyRequirement: string | null;
+  /** The demo release work item, checked by the workflow validator. */
+  releaseKey: string | null;
+  /** Whether the release check could be added to the demo workflow automatically. */
+  releaseCheck: { connected: true; workflowName: string } | { connected: false; reason: string } | null;
   counts: { verified: number; stale: number; unverified: number; blocking: number } | null;
   lastAction: { at: number; kind: 'loaded' | 'code-change' | 'test-rerun' | 'reset'; title: string; detail: string } | null;
 }
@@ -244,4 +248,37 @@ export interface RulesView {
   /** Projects that have tracked work items. */
   projects: string[];
   resync: ResyncView;
+}
+
+// ---------------------------------------------------------------------------
+// Teamwork Graph
+// ---------------------------------------------------------------------------
+
+export interface GraphEvidenceItem {
+  kind: 'pull-request' | 'commit' | 'build' | 'deployment';
+  title: string;
+  status: string | null;
+  url: string | null;
+  at: string | null;
+}
+
+export type GraphEvidenceView =
+  | { state: 'not-configured' }
+  | { state: 'ok'; items: GraphEvidenceItem[]; readAt: number }
+  | { state: 'error'; message: string };
+
+export interface GraphDiagnosticsView {
+  schemaReady: boolean;
+  connector: {
+    connected: boolean;
+    connectedAt: number | null;
+    lastSync: { at: number; kind: string; sent: number; accepted: number; rejected: number; error: string | null } | null;
+  };
+  query: { key: string | null; source: 'setting' | 'built-in' | null };
+}
+
+export interface GraphTestView {
+  echo: { ok: boolean; detail: string };
+  issueKey: string;
+  read: GraphEvidenceView;
 }
