@@ -76,6 +76,10 @@ export const RulesTab = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  // The label fields are uncontrolled: a value sent back on every key press
+  // through the UI Kit bridge can arrive late and overwrite fast typing.
+  // A new version remounts them with the stored labels after a load or save.
+  const [fieldsVersion, setFieldsVersion] = useState(0);
 
   const adopt = useCallback((state: Load<RulesView>) => {
     setView(state);
@@ -87,6 +91,7 @@ export const RulesTab = () => {
       TC: state.data.settings.labels.TC.join(', '),
       CR: state.data.settings.labels.CR.join(', '),
     });
+    setFieldsVersion((version) => version + 1);
     setDirty(false);
   }, []);
   const reload = useCallback(() => loadInto<RulesView>('getRules', adopt), [adopt]);
@@ -203,12 +208,14 @@ export const RulesTab = () => {
             <Stack space="space.050" grow="fill">
               <Label labelFor={`labels-${role}`}>{name}: labels</Label>
               <Textfield
+                key={`labels-${role}-${fieldsVersion}`}
                 id={`labels-${role}`}
                 name={`labels-${role}`}
-                value={labelText[role]}
+                defaultValue={labelText[role]}
                 placeholder="No label"
                 onChange={(event) => {
-                  setLabelText({ ...labelText, [role]: event.target.value });
+                  const text = event.target.value;
+                  setLabelText((current) => ({ ...current, [role]: text }));
                   setDirty(true);
                 }}
               />

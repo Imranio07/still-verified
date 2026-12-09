@@ -184,6 +184,19 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
     setDialogError(null);
   };
 
+  // The text fields are uncontrolled: a value sent back on every key press
+  // through the UI Kit bridge can arrive late and overwrite fast typing. Each
+  // field starts from these values when its dialog opens.
+  const openAccept = () => {
+    setRationale('');
+    setDialog('accept');
+  };
+  const openScope = () => {
+    setInclude(toLines(view.scope.rules, 'include'));
+    setExclude(toLines(view.scope.rules, 'exclude'));
+    setDialog('scope');
+  };
+
   const run = async <T,>(
     name: string,
     functionKey: string,
@@ -235,18 +248,28 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
       false,
     );
 
-  const accept = () =>
-    run<{ accepted: number }>(
+  const accept = () => {
+    // Count what the person saw: one card can stand for several engine findings.
+    const cards = openFindings.length;
+    return run<{ accepted: number }>(
       'accept',
       'acceptFindings',
       { rationale },
-      (data) => ({
-        appearance: 'success',
-        title: `${plural(data.accepted, 'finding')} accepted`,
-        text: 'They no longer block a release and stay visible here with your rationale.',
-      }),
+      () =>
+        cards === 1
+          ? {
+              appearance: 'success',
+              title: 'Finding accepted',
+              text: 'It no longer blocks a release and stays visible here with your rationale.',
+            }
+          : {
+              appearance: 'success',
+              title: `${plural(cards, 'finding')} accepted`,
+              text: 'They no longer block a release and stay visible here with your rationale.',
+            },
       true,
     );
+  };
 
   const withdraw = () =>
     run<{ withdrawn: number }>(
@@ -329,7 +352,7 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
           >
             Request re-verification
           </LoadingButton>
-          <Button isDisabled={busy !== null || openFindings.length === 0} onClick={() => setDialog('accept')}>
+          <Button isDisabled={busy !== null || openFindings.length === 0} onClick={openAccept}>
             Accept with rationale
           </Button>
           {rovoEnabled && <AskAgent issueKey={item.key} status={item.status} />}
@@ -361,7 +384,7 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
             ? 'No code is in scope yet: no commit has referenced this work item.'
             : `Code in scope: ${plural(view.scope.inferredTotal, 'file')} from commits, ${plural(view.scope.rules.length, 'manual rule')}.`}
         </Text>
-        <Button appearance="subtle" spacing="compact" onClick={() => setDialog('scope')}>
+        <Button appearance="subtle" spacing="compact" onClick={openScope}>
           {view.canAct ? 'View or edit scope' : 'View scope'}
         </Button>
       </Inline>
@@ -397,7 +420,7 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
                   <TextArea
                     id="rationale"
                     name="rationale"
-                    value={rationale}
+                    defaultValue={rationale}
                     isRequired
                     onChange={(event) => setRationale(event.target.value)}
                   />
@@ -461,7 +484,7 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
                   <TextArea
                     id="include"
                     name="include"
-                    value={include}
+                    defaultValue={include}
                     isDisabled={!view.canAct}
                     onChange={(event) => setInclude(event.target.value)}
                   />
@@ -472,7 +495,7 @@ const Tracked = ({ view, reload }: { view: TrackedView; reload: () => Promise<vo
                   <TextArea
                     id="exclude"
                     name="exclude"
-                    value={exclude}
+                    defaultValue={exclude}
                     isDisabled={!view.canAct}
                     onChange={(event) => setExclude(event.target.value)}
                   />

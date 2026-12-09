@@ -32,7 +32,11 @@ export const GraphTab = () => {
   const [busy, setBusy] = useState<'resend' | 'key' | 'test' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Uncontrolled fields: a value sent back on every key press through the UI
+  // Kit bridge can arrive late and overwrite fast typing. Changing keyField
+  // remounts the key field empty after a save.
   const [keyInput, setKeyInput] = useState('');
+  const [keyField, setKeyField] = useState(0);
   const [testKey, setTestKey] = useState('');
   const [test, setTest] = useState<GraphTestView | null>(null);
   const reload = useCallback(() => loadInto<GraphDiagnosticsView>('getGraphDiagnostics', setView), []);
@@ -179,9 +183,9 @@ export const GraphTab = () => {
           <Label labelFor="query-key">{query.source === 'setting' ? 'Replace the query key' : 'Use another query key'}</Label>
           <Inline space="space.100" alignBlock="center">
             <Textfield
+              key={`query-key-${keyField}`}
               id="query-key"
               name="query-key"
-              value={keyInput}
               placeholder="00000000-0000-0000-0000-000000000000"
               onChange={(event) => setKeyInput(event.target.value)}
             />
@@ -194,6 +198,7 @@ export const GraphTab = () => {
                   if (!result.ok) throw new Error(result.message);
                   setView({ status: 'ready', data: result.data });
                   setKeyInput('');
+                  setKeyField((value) => value + 1);
                   setNotice(keyInput.trim() === '' ? 'The site setting was removed.' : 'The query key was saved.');
                 })
               }
@@ -210,7 +215,7 @@ export const GraphTab = () => {
         <Stack space="space.050">
           <Label labelFor="test-key">Test with a work item</Label>
           <Inline space="space.100" alignBlock="center">
-            <Textfield id="test-key" name="test-key" value={testKey} placeholder="LAB-11" onChange={(event) => setTestKey(event.target.value)} />
+            <Textfield id="test-key" name="test-key" placeholder="LAB-11" onChange={(event) => setTestKey(event.target.value)} />
             <LoadingButton
               isLoading={busy === 'test'}
               isDisabled={busy !== null || testKey.trim() === ''}
