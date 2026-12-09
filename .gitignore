@@ -12,3 +12,10 @@ coverage/
 # Built by npm run build
 static/export/index.js
 security-audit-artifacts/
+
+# Internal working notes, kept local (owner decision, 9 Dec 2026)
+CLAUDE.md
+docs/BRIEF.md
+docs/PROGRESS.md
+docs/SPIKES.md
+spikes/
