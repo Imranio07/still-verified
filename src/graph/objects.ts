@@ -42,8 +42,16 @@ export interface LinkTarget {
   baseUrl: string;
 }
 
-const issueUrl = (link: LinkTarget, issueKey: string | undefined): string =>
-  issueKey ? `${link.baseUrl}/browse/${issueKey}` : `${link.baseUrl}/jira`;
+/**
+ * A Jira search for the work items an object concerns. One object can concern
+ * many work items (a run verifies several), so it never links to just one of
+ * them: a single /browse/ link would make the object look like that work item.
+ */
+export const searchUrl = (link: LinkTarget, issueKeys: readonly string[]): string => {
+  const keys = [...new Set(issueKeys)].slice(0, ASSOCIATION_LIMIT);
+  if (keys.length === 0) return `${link.baseUrl}/jira`;
+  return `${link.baseUrl}/issues/?jql=${encodeURIComponent(`key in (${keys.join(', ')}) ORDER BY key`)}`;
+};
 
 const associations = (keys: readonly string[], now: number) =>
   keys.length === 0
@@ -92,7 +100,7 @@ export const commitObject = (input: CommitInput, link: LinkTarget, now: number) 
     updateSequenceNumber: now,
     displayName: subject,
     description: `${subject} (${input.author}, ${input.repo})`,
-    url: issueUrl(link, input.issueKeys[0]),
+    url: searchUrl(link, input.issueKeys),
     createdAt: iso(input.committedAt),
     lastUpdatedAt: iso(now),
     permissions: PERMISSIONS,
@@ -106,7 +114,7 @@ export const commitObject = (input: CommitInput, link: LinkTarget, now: number) 
       fileCount: input.paths.length,
       files: files.map((path) => ({
         path,
-        url: issueUrl(link, input.issueKeys[0]),
+        url: searchUrl(link, input.issueKeys),
         changeType: 'MODIFIED',
         linesAdded: 0,
         linesRemoved: 0,
@@ -139,7 +147,7 @@ export const buildObject = (input: RunInput, link: LinkTarget, now: number) => {
     updateSequenceNumber: now,
     displayName: `Verification run ${input.runId}`,
     description: `${passed} of ${input.results.length} test cases passed on commit ${input.commitSha.slice(0, 7)} (${input.source}).`,
-    url: issueUrl(link, input.targetKeys[0] ?? testCaseKeys[0]),
+    url: searchUrl(link, [...input.targetKeys, ...testCaseKeys]),
     createdAt: iso(input.executedAt),
     lastUpdatedAt: iso(now),
     permissions: PERMISSIONS,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseEvidenceAnswer } from '../read';
+import { EVIDENCE_QUERY, parseEvidenceAnswer } from '../read';
 
 const node = (id: string, data: Record<string, unknown>) => ({
   node: { columns: [{ value: { __typename: 'CypherQueryResultNode', id, data } }] },
@@ -11,10 +11,10 @@ describe('reading evidence from the graph', () => {
       data: {
         customQuery: {
           edges: [
-            node('b1', { __typename: 'ExternalBuild', displayName: 'Verification run ci-3', state: 'SUCCESSFUL', url: 'https://x.test/b', lastUpdatedAt: '2026-12-09T10:00:00Z' }),
+            node('b1', { __typename: 'ExternalBuild', displayName: 'Verification run ci-3', buildState: 'SUCCESSFUL', url: 'https://x.test/b', lastUpdatedAt: '2026-12-09T10:00:00Z' }),
             node('p1', { __typename: 'ExternalPullRequest', displayName: 'PR 42', title: 'LAB-30 Speed up conversion', status: 'MERGED', url: 'https://x.test/p' }),
             node('c1', { __typename: 'ExternalCommit', displayName: '', message: 'LAB-30 Speed up\n\nDetails', url: 'javascript:alert(1)', createdAt: '2026-12-09T09:00:00Z' }),
-            node('d1', { __typename: 'ExternalDeployment', displayName: 'staging #7', state: 'SUCCESSFUL', url: 'https://x.test/d' }),
+            node('d1', { __typename: 'ExternalDeployment', displayName: 'staging #7', deploymentState: 'SUCCESSFUL', url: 'https://x.test/d' }),
             node('p1', { __typename: 'ExternalPullRequest', title: 'duplicate row' }),
             node('o1', { __typename: 'ConfluencePage', title: 'ignored' }),
           ],
@@ -35,6 +35,14 @@ describe('reading evidence from the graph', () => {
     expect(parsed.items[0]?.url).toBe('https://x.test/p');
   });
 
+  it('never selects one field name with two different types', () => {
+    // Build and deployment states are different enums: an unaliased "state" in both is rejected by GraphQL.
+    const stateFields = EVIDENCE_QUERY.match(/(?<![A-Za-z:]\s?)\bstate\b(?!:)/g) ?? [];
+    expect(EVIDENCE_QUERY).toContain('buildState: state');
+    expect(EVIDENCE_QUERY).toContain('deploymentState: state');
+    expect(stateFields.length).toBe(0);
+  });
+
   it('reports an empty graph as an empty list', () => {
     expect(parseEvidenceAnswer(200, { data: { customQuery: { edges: [] } } })).toEqual({ ok: true, items: [] });
     expect(parseEvidenceAnswer(200, { data: null })).toEqual({ ok: true, items: [] });
@@ -48,7 +56,12 @@ describe('reading evidence from the graph', () => {
       ok: false,
       retryable: false,
       code: 'NOT_FOUND',
+      detail: 'Unknown query key',
     });
+    // Validation errors carry a classification instead of a code.
+    expect(
+      parseEvidenceAnswer(200, { errors: [{ message: "Validation error (FieldsConflict@[customQuery])", extensions: { classification: 'ValidationError' } }] }),
+    ).toMatchObject({ ok: false, retryable: false, code: 'ValidationError' });
     expect(parseEvidenceAnswer(403, {})).toMatchObject({ ok: false, retryable: false, code: 'HTTP_403' });
   });
 });

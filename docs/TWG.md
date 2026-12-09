@@ -20,8 +20,11 @@ The `graph:connector` module `evidence-connector` sends:
 - Right after connecting, the whole ledger is sent in the background. After
   that, every accepted CI event is sent through the `graph-sync` queue.
 - Objects are visible to everyone in the Atlassian workspace
-  (`ATLASSIAN_WORKSPACE`), the same audience as the site's Jira. The ledger
-  has no URLs of the source system, so objects link to the Jira work item.
+  (`ATLASSIAN_WORKSPACE`), the same audience as the site's Jira.
+- The ledger has no URLs of the source system, so each commit and build links
+  to a Jira search for all the work items it concerns. It never links to a
+  single work item: a run verifies several, and a `/browse/` link made Query
+  Builder show the object as that one work item.
 - Test objects (`atlassian:test-run` and others) are not sent: the Teamwork
   Graph API cannot read them and Rovo Search does not index them (spike S3).
 - Disconnecting the connector removes everything it sent. Reset demo does not
@@ -54,7 +57,8 @@ built into the code works on every site the app is installed on.
    `ari:cloud:jira:<cloudId>:issue/<issueId>`.
 6. Validate and register. Copy the query key.
 
-The key goes into `DEFAULT_EVIDENCE_QUERY_KEY` in `src/services/twgRead.ts`.
+The registered key `15f4c11e-ee83-465c-801e-974b43e80261` (9 Dec 2026) is
+built into `DEFAULT_EVIDENCE_QUERY_KEY` in `src/services/twgRead.ts`.
 An administrator can also paste a key on the settings page, tab Teamwork Graph,
 which overrides the built-in one on that site.
 
@@ -69,6 +73,9 @@ gives an empty answer, not an error; the settings tab says so.
 
 - The graph sometimes answers HTTP 200 with `PERMISSION_RATE_LIMITED`
   (`retryable: true`). The app retries after 1, 3 and 6 seconds.
+- Builds and deployments both have a `state` field of different enum types.
+  GraphQL rejects a query that selects both under the same name, so the query
+  aliases them (`buildState`, `deploymentState`). A unit test guards this.
 - Answers are cached for 5 minutes per user and work item, never shared
   between users, because the graph filters by the viewer's permissions.
 - When the graph is not set up, busy or refusing, the panel says so in one line

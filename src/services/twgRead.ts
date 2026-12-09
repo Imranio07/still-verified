@@ -16,7 +16,7 @@ import type { GraphEvidence } from '../graph/read';
  * administrator can override it in the settings, for example after
  * registering a new version of the query.
  */
-export const DEFAULT_EVIDENCE_QUERY_KEY = '';
+export const DEFAULT_EVIDENCE_QUERY_KEY = '15f4c11e-ee83-465c-801e-974b43e80261';
 const QUERY_KEY_SETTING = 'twg-query-key';
 const CACHE_PREFIX = 'twg-evidence';
 const CACHE_MINUTES = 5;
@@ -26,7 +26,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type EvidenceRead =
   | { state: 'not-configured' }
   | { state: 'ok'; items: GraphEvidence[]; readAt: number; attempts: number }
-  | { state: 'error'; code: string; message: string; retryable: boolean; attempts: number };
+  | { state: 'error'; code: string; message: string; detail: string; retryable: boolean; attempts: number };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -72,7 +72,7 @@ const readOnce = async (queryKey: string, cloudId: string, issueId: string): Pro
     if (parsed.ok) return { state: 'ok', items: parsed.items, readAt: Date.now(), attempts };
     const delay = RETRY_DELAYS_MS[attempts - 1];
     if (!parsed.retryable || delay === undefined) {
-      return { state: 'error', code: parsed.code, message: parsed.message, retryable: parsed.retryable, attempts };
+      return { state: 'error', code: parsed.code, message: parsed.message, detail: parsed.detail, retryable: parsed.retryable, attempts };
     }
     await sleep(delay);
   }
@@ -95,7 +95,7 @@ export const readGraphEvidence = async (
   if (result.state === 'ok') {
     await kvs.set(cacheKey, result, { ttl: { value: CACHE_MINUTES, unit: 'MINUTES' } });
   } else if (result.state === 'error') {
-    console.warn(`twg: read failed with ${result.code} after ${result.attempts} attempts`);
+    console.warn(`twg: read failed with ${result.code} after ${result.attempts} attempts: ${result.detail}`);
   }
   return result;
 };

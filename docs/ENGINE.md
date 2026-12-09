@@ -64,16 +64,20 @@ is a new cause and is **not** covered.
 ## Release check
 
 The workflow validator "Still Verified? release check" uses the stored
-evaluation:
+evaluation. The decision is a pure function (`src/domain/releaseVerdict.ts`):
 
-- A work item labelled `sv-release` cannot move through a transition with the
-  check while any requirement or risk control in its project blocks a release.
-  The message names up to three of them.
-- A requirement or risk control that blocks a release cannot move through it
-  either.
-- Everything else passes. If the check itself fails (for example the app cannot
-  read the work item), the transition passes and the failure is logged: an
-  early-warning tool should not stop all work in a project.
+| Work item | Check ran | Result |
+| --- | --- | --- |
+| Requirement or risk control that blocks a release | yes | Stopped, with the reason. |
+| Labelled `sv-release`, project has blockers | yes | Stopped; the message names up to three blockers and their count. |
+| Labelled `sv-release`, no blockers | yes | Passes. |
+| Labelled `sv-release` | no (for example the app database is not ready or the evidence cannot be read) | Stopped: "Still Verified? could not check this release: <reason>. Try again or ask your Jira admin." A release must not slip through unchecked. |
+| Any other work item | yes or no | Passes. A failure of the check is logged but does not stop work: an early-warning tool must not block a whole project. |
+
+Labels changed on the transition screen count. When the app cannot read the
+labels of a work item at all (for example it has no access to the project), it
+cannot tell whether the work item is a release and lets it pass; the failure is
+logged.
 
 ## Trace scope
 

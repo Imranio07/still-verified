@@ -10,7 +10,12 @@ export const EVIDENCE_QUERY_CYPHER = `MATCH (item:JiraWorkItem {ari: $issueAri})
 RETURN target
 LIMIT 25`;
 
-/** Fields come from the Teamwork Graph API reference of each object type. */
+/**
+ * Fields come from the Teamwork Graph API reference of each object type.
+ * Builds and deployments both have a "state" field, but of different enum
+ * types; GraphQL rejects two same-named fields of different types in one
+ * selection, so they are aliased.
+ */
 export const EVIDENCE_QUERY = `
 query StillVerified_Evidence($queryKey: String!, $queryParams: CypherRequestParams) {
   customQuery(queryKey: $queryKey, queryParams: $queryParams, first: 25) {
@@ -25,8 +30,8 @@ query StillVerified_Evidence($queryKey: String!, $queryParams: CypherRequestPara
                 __typename
                 ... on ExternalPullRequest { displayName title url status lastUpdatedAt }
                 ... on ExternalCommit { displayName message url createdAt }
-                ... on ExternalBuild { displayName state url lastUpdatedAt }
-                ... on ExternalDeployment { displayName state url lastUpdatedAt }
+                ... on ExternalBuild { displayName buildState: state url lastUpdatedAt }
+                ... on ExternalDeployment { displayName deploymentState: state url lastUpdatedAt }
               }
             }
           }
@@ -68,7 +73,7 @@ const safeUrl = (value: unknown): string | null => {
 
 export type ParsedAnswer =
   | { ok: true; items: GraphEvidence[] }
-  | { ok: false; retryable: boolean; code: string; message: string };
+  | { ok: false; retryable: boolean; code: string; message: string; detail: string };
 
 /**
  * The graph answers HTTP 200 with GraphQL errors when something is wrong,
@@ -77,17 +82,20 @@ export type ParsedAnswer =
 export const parseEvidenceAnswer = (httpStatus: number, body: unknown): ParsedAnswer => {
   const errors = isRecord(body) && Array.isArray(body.errors) ? body.errors.filter(isRecord) : [];
   if (httpStatus === 429 || httpStatus >= 500) {
-    return { ok: false, retryable: true, code: `HTTP_${httpStatus}`, message: 'The Teamwork Graph is busy.' };
+    return { ok: false, retryable: true, code: `HTTP_${httpStatus}`, message: 'The Teamwork Graph is busy.', detail: '' };
   }
   if (errors.length > 0) {
     const first = errors[0] as Record<string, unknown>;
     const extensions = isRecord(first.extensions) ? first.extensions : {};
-    const code = typeof extensions.code === 'string' ? extensions.code : 'GRAPHQL_ERROR';
+    const classification = typeof extensions.classification === 'string' ? extensions.classification : null;
+    const code = typeof extensions.code === 'string' ? extensions.code : (classification ?? 'GRAPHQL_ERROR');
     const retryable = extensions.retryable === true || code === 'PERMISSION_RATE_LIMITED';
-    return { ok: false, retryable, code, message: text(first.message) ?? 'The Teamwork Graph returned an error.' };
+    // For the log: GraphQL messages describe the query, not data.
+    const detail = (text(first.message) ?? '').slice(0, 300);
+    return { ok: false, retryable, code, message: text(first.message) ?? 'The Teamwork Graph returned an error.', detail };
   }
   if (httpStatus !== 200) {
-    return { ok: false, retryable: false, code: `HTTP_${httpStatus}`, message: 'The Teamwork Graph refused the request.' };
+    return { ok: false, retryable: false, code: `HTTP_${httpStatus}`, message: 'The Teamwork Graph refused the request.', detail: '' };
   }
 
   const data = isRecord(body) && isRecord(body.data) ? body.data : {};
@@ -108,7 +116,7 @@ export const parseEvidenceAnswer = (httpStatus: number, body: unknown): ParsedAn
       items.push({
         kind,
         title: text(node.title) ?? text(node.displayName) ?? text(node.message)?.split('\n')[0] ?? 'Untitled',
-        status: text(node.status) ?? text(node.state),
+        status: text(node.status) ?? text(node.buildState) ?? text(node.deploymentState),
         url: safeUrl(node.url),
         at: text(node.lastUpdatedAt) ?? text(node.createdAt),
       });

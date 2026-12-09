@@ -58,7 +58,7 @@ describe('graph objects', () => {
     );
     expect(object.containerKey).toEqual({ type: 'atlassian:repository', value: { repositoryId: repositoryObjectId('labalert-core') } });
     expect(object.associations?.set[0]).toEqual({ associationType: 'issueIdOrKeys', values: ['LAB-30', 'LAB-2'] });
-    expect(object.url).toBe('https://example.atlassian.net/browse/LAB-30');
+    expect(object.url).toBe(`https://example.atlassian.net/issues/?jql=${encodeURIComponent('key in (LAB-30, LAB-2) ORDER BY key')}`);
     expect(object['atlassian:commit']).toMatchObject({ hash: SHA, displayId: '4f2a9c1', fileCount: 2 });
   });
 
@@ -98,6 +98,8 @@ describe('graph objects', () => {
       references: [{ commit: { id: SHA } }],
     });
     expect(object.description).toBe('1 of 3 test cases passed on commit 4f2a9c1 (demo).');
+    // A run concerns several work items, so it links to all of them, not to the first one.
+    expect(decodeURIComponent(object.url)).toBe('https://example.atlassian.net/issues/?jql=key in (LAB-2, LAB-11, LAB-17, LAB-18, LAB-19) ORDER BY key');
     expect(object.associations?.set[0]?.values).toEqual(['LAB-2', 'LAB-11', 'LAB-17', 'LAB-18', 'LAB-19']);
   });
 });

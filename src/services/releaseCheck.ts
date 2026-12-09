@@ -4,17 +4,13 @@ import { compareIssueKeys } from '../engine/evaluate';
 import { getBlockingTargets, getItemsByIssueId } from '../storage/items';
 import { callJira, jiraErrorText } from './jira';
 import { isSchemaReady } from './schema';
+import { decideTransition } from '../domain/releaseVerdict';
+import type { ReleaseFindings, Verdict } from '../domain/releaseVerdict';
 
 /**
  * The release check: a workflow validator that stops a release while
- * verification evidence blocks it.
- *
- *   - A work item labelled sv-release cannot move on while any requirement or
- *     risk control in its project blocks a release.
- *   - A requirement or risk control that blocks a release cannot move on itself.
- *
- * Every other work item passes. Blocking follows the safety class rules, and
- * accepted findings do not block.
+ * verification evidence blocks it. This file gathers the facts; what they
+ * mean is decided in domain/releaseVerdict.ts.
  */
 
 export const RELEASE_LABEL = 'sv-release';
@@ -26,16 +22,18 @@ interface ValidatorArgs {
   modifiedFields?: { labels?: string[] | null };
 }
 
-type Verdict = { result: true } | { result: false; errorMessage: string };
-
-const isReleaseItem = async (args: ValidatorArgs): Promise<boolean> => {
+/** True or false, or null when the labels cannot be read. Labels changed during the transition count. */
+const readIsRelease = async (args: ValidatorArgs): Promise<boolean | null> => {
   let labels: readonly string[] | null | undefined = args.modifiedFields?.labels;
   if (labels === undefined) {
     const issue = await callJira<{ fields?: { labels?: string[] } }>(
       api.asApp(),
       route`/rest/api/3/issue/${args.issue?.id ?? ''}?fields=labels`,
     );
-    if (!issue.ok) throw new Error(`Jira answered ${issue.status} when reading labels`);
+    if (!issue.ok) {
+      console.warn(`release-check: labels of ${args.issue?.key ?? 'a work item'} not readable (status ${issue.status})`);
+      return null;
+    }
     labels = issue.data?.fields?.labels ?? [];
   }
   return (labels ?? []).some((label) => label.toLowerCase() === RELEASE_LABEL);
@@ -45,37 +43,31 @@ export const checkTransition = async (args: ValidatorArgs): Promise<Verdict> => 
   const issueId = args.issue?.id;
   const issueKey = args.issue?.key;
   if (!issueId || !issueKey) return { result: true };
+  const found: ReleaseFindings = {
+    issueKey,
+    projectKey: issueKey.replace(/-\d+$/, ''),
+    isRelease: null,
+    selfBlocking: null,
+    blockers: null,
+    failure: null,
+  };
   try {
-    // Until the database is ready nothing has been evaluated, so nothing can block.
-    if (!(await isSchemaReady())) return { result: true };
-
-    const [item] = (await getItemsByIssueId(issueId)).filter((entry) => entry.kind === 'REQ' || entry.kind === 'RC');
-    if (item?.blocking) {
-      return {
-        result: false,
-        errorMessage:
-          `Still Verified?: ${item.issueKey} blocks a release. ${item.statusReason ?? ''} ` +
-          'Open Still Verified? on this work item to request re-verification or to accept the findings with a rationale.',
-      };
+    found.isRelease = await readIsRelease(args);
+    if (!(await isSchemaReady())) {
+      found.failure = 'the app database is still being prepared';
+      return decideTransition(found);
     }
-
-    if (!(await isReleaseItem(args))) return { result: true };
-    const projectKey = issueKey.replace(/-\d+$/, '');
-    const blockers = await getBlockingTargets(projectKey, LISTED_BLOCKERS);
-    if (blockers.total === 0) return { result: true };
-    const listed = [...blockers.keys].sort(compareIssueKeys).join(', ');
-    const more = blockers.total > blockers.keys.length ? ` and ${blockers.total - blockers.keys.length} more` : '';
-    return {
-      result: false,
-      errorMessage:
-        `Still Verified?: ${blockers.total === 1 ? '1 work item blocks' : `${blockers.total} work items block`} this release: ` +
-        `${listed}${more}. See Release readiness in project ${projectKey}.`,
-    };
+    const [item] = (await getItemsByIssueId(issueId)).filter((entry) => entry.kind === 'REQ' || entry.kind === 'RC');
+    if (item?.blocking) found.selfBlocking = { reason: item.statusReason };
+    if (found.isRelease === true) {
+      const blockers = await getBlockingTargets(found.projectKey, LISTED_BLOCKERS);
+      found.blockers = { keys: [...blockers.keys].sort(compareIssueKeys), total: blockers.total };
+    }
   } catch (error) {
     console.error(`release-check: failed for ${issueKey}: ${error instanceof Error ? error.message : String(error)}`);
-    // Failing closed would stop every transition in the project; this check is an early warning, not a gate of record.
-    return { result: true };
+    found.failure = 'the verification evidence could not be read';
   }
+  return decideTransition(found);
 };
 
 // ---------------------------------------------------------------------------
