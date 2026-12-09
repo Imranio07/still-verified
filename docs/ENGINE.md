@@ -61,6 +61,20 @@ block; the finding and the Stale status stay visible. A waiver covers the exact
 cause it was recorded for. A new commit, a new failed run or another text change
 is a new cause and is **not** covered.
 
+## Release check
+
+The workflow validator "Still Verified? release check" uses the stored
+evaluation:
+
+- A work item labelled `sv-release` cannot move through a transition with the
+  check while any requirement or risk control in its project blocks a release.
+  The message names up to three of them.
+- A requirement or risk control that blocks a release cannot move through it
+  either.
+- Everything else passes. If the check itself fails (for example the app cannot
+  read the work item), the transition passes and the failure is logged: an
+  early-warning tool should not stop all work in a project.
+
 ## Trace scope
 
 The trace scope is the set of code paths that belong to a requirement or risk control.

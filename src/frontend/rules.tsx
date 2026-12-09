@@ -344,6 +344,18 @@ export const RulesTab = () => {
         )}
       </Stack>
 
+      <Stack space="space.075">
+        <Heading as="h3" size="small">
+          Release check
+        </Heading>
+        <Text>
+          Add the workflow validator "Still Verified? release check" to the transition into Done. A work item with the label
+          sv-release then cannot move on while a requirement or risk control in its project blocks a release, and a
+          requirement or risk control that blocks a release cannot move on itself. The demo project gets the check
+          automatically.
+        </Text>
+      </Stack>
+
       {error !== null && (
         <SectionMessage appearance="error" title="The rules were not saved">
           <Text>{error}</Text>

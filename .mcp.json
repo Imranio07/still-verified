@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "still-verified-spike": {
+    "still-verified": {
       "type": "http",
-      "url": "https://mcp.atlassian.com/forge/03543283-e5ef-4c9b-a9a0-83bb26809b76"
+      "url": "https://mcp.atlassian.com/forge/ebb675ac-5a15-4964-9857-5f55e7c1d33a"
     }
   }
 }
